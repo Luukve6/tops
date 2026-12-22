@@ -120,7 +120,7 @@ function home() {
     <p class="lead end">${T('Gratis, zonder account.')}</p></div>`);
   $('#name').addEventListener('input', e => { prefs.name = e.target.value.trim(); save(); });
   on('#lang', () => { prefs.lang = lang === 'nl' ? 'en' : 'nl'; save(); setLang(prefs.lang); home(); $('#lang').focus(); });
-  on('[data-mode]', e => setup(e.dataset.mode)); on('#only', () => camJoin(store.get('camto', ''))); on('#resume', () => restore(old));
+  on('[data-mode]', e => setup(e.dataset.mode)); on('#only', () => camJoin('')); on('#resume', () => restore(old));
 }
 const myName = () => prefs.name;
 // Zonder eigen naam: standaardnaam in de taal van dit toestel
@@ -270,10 +270,12 @@ function cameraScreen(done) {
 }
 
 /* ---------- Telefoon als losse camera ---------- */
-// Dit scherm toont de stand. De code blijft voor dit toestel altijd hetzelfde, zodat de telefoon in de houder zelf terugkomt.
+// Dit scherm toont de stand.
 const camUrl = code => location.origin + location.pathname + (demoMode ? '?demo' : '') + '#cam-' + code;
 function phoneScreen(done, back) {
-  let code = store.get('camcode', ''); if (cleanCode(code).length !== 6) store.set('camcode', code = makeCode());
+  // Niet verbonden: altijd een nieuwe code. Alleen midden in een potje houdt een telefoon die al gekoppeld was zijn code, dan komt hij zelf terug.
+  const busy = !!(S?.g?.visits.length || S?.g?.cur.length), used = cleanCode(store.get('camcode', '')), keep = phone?.there || (busy && used.length === 6), code = keep ? phone?.code || used : makeCode();
+  if (phone && phone.code !== code) { phone.quit(); phone = null; } if (!keep) store.del('camcode');
   phone ||= new RemoteCam(code, phoneChanged); phone.attach(onCam); cam = phone;
   const q = qrcode(0, 'M'); q.addData(camUrl(code)); q.make();
   show('phone', `<div class="page">${head(T('Telefoon als camera'))}
@@ -285,7 +287,7 @@ function phoneScreen(done, back) {
 }
 const CAMTEXT = { open: 'Wacht op je telefoon', connecting: 'Verbinden', live: 'Beeld komt eraan', missing: 'Geen scherm met deze code. Klopt de code?', offline: 'Geen internet.', busy: 'Tops staat al open in een ander tabblad.', blocked: 'Lukt niet op dit netwerk. Zet beide op dezelfde wifi.', full: 'Er is al een telefoon verbonden.', lost: 'Opnieuw verbinden', unsupported: 'Deze browser kan dit niet.' };
 function phoneChanged() {
-  if (!phone) return; const m = $('#msg');
+  if (!phone) return; const m = $('#msg'); if (phone.there) store.set('camcode', phone.code); // gekoppeld geweest
   if (screen === 'phone' && m) { m.textContent = T(CAMTEXT[phone.state] || 'Verbinden'); if (phone.there && phone.go) { const g = phone.go; phone.go = null; g(); } }
   if (screen === 'play' && cam === phone) { if (!phone.there) status = 'phone'; else if (status === 'phone') { status = 'ready'; if (cam.H) stage(true); sendStream(); } fit(); chips(); }
 }
@@ -300,7 +302,7 @@ function camJoin(code) {
     e.preventDefault(); const c = cleanCode($('#code').value), m = $('#msg'), b = $('#open'); if (c.length !== 6) { m.hidden = false; m.textContent = T('De code is 6 tekens.'); return; }
     b.disabled = true; m.hidden = true; const own = new Camera(ev => { if (ev.type === 'lost') return camJoin(c); sender?.event(ev); }); if (demoMode) demo ||= new Demo();
     try { await own.open(demoMode ? demo : null); } catch (x) { b.disabled = false; m.hidden = false; m.textContent = camError(x); return; }
-    if (screen !== 'camjoin') return own.stop(); store.set('camto', c); cam = own; sender = new CamSender(c, own, camState); filming();
+    if (screen !== 'camjoin') return own.stop(); cam = own; sender = new CamSender(c, own, camState); filming();
   });
 }
 function filming() {
