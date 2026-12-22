@@ -6,10 +6,12 @@ import { throwDart, rank, oldLevel, LEVELS } from './bot.js';
 import { Camera, place } from './camera.js';
 import { RemoteCam, CamSender } from './remote.js';
 import { party } from './party.js';
+import * as voice from './voice.js';
+import { sayable } from './names.js';
 import { Demo } from './demo.js';
 import { Link, makeCode, cleanCode, readGame } from './net.js';
 import { mark, PIC, wall } from './art.js';
-import { lastCall, legCall, legFresh, pickVoice } from './caller.js';
+import { lastCall, legCall, legFresh } from './caller.js';
 import { T, lang, setLang, detect, flag } from './i18n.js';
 
 const $ = (s, r = document) => r.querySelector(s), app = $('#app');
@@ -66,52 +68,27 @@ function wireSeg() { wireFlip(app); on('[data-seg]', e => { const k = e.dataset.
 function tip() { const e = $('#tip'); if (!e) return; e.hidden = prefs.count !== 'phone'; e.textContent = T('Je telefoon filmt het bord. De stand zie je hier.'); }
 
 /* ---------- Geluid en scherm ---------- */
-// Telefoon: tussen de zinnen echt stil, want een speaker die open blijft hoor je daar als ruis.
 // iPhone: 'ambient' klinkt naast Spotify in plaats van als muziekspeler. Keerzijde: met de beltoon uit is hij stil.
 function speaker() {
   const a = navigator.audioSession; if (!a || micTrack) return; // bij praten met een vriend regelt de microfoon dit
   try { if (a.type !== 'ambient') a.type = 'ambient'; } catch { /* niet ondersteund */ }
 }
 speaker();
-// Computer: die zet de speaker na elke zin uit, en dat tikt. Tijdens een potje blijft hij daarom open met een toon van 15 Hz, ver onder wat je kunt horen.
-const DESK = matchMedia('(hover: hover) and (pointer: fine)').matches;
-let air = null;
-function keepOpen() {
-  if (!DESK) return; const open = !!S && prefs.voice && !document.hidden;
-  try {
-    if (!open) { air?.suspend().catch(() => {}); return; }
-    if (!air) { air = new AudioContext(); const o = air.createOscillator(), g = air.createGain(); o.frequency.value = 15; g.gain.setValueAtTime(0, air.currentTime); g.gain.linearRampToValueAtTime(.0006, air.currentTime + .5); o.connect(g).connect(air.destination); o.start(); }
-    if (air.state !== 'running') air.resume().catch(() => {});
-  } catch { /* geen geluid mogelijk */ }
-}
-document.addEventListener('click', () => setTimeout(keepOpen)); document.addEventListener('visibilitychange', keepOpen);
-// Altijd een Engelse stem. Praat hij nog, dan maakt hij zijn zin af: afkappen plopt.
-// queue: achter de wachtende zin aan, anders vervangt de nieuwe zin wat nog wachtte.
-// iPhones melden start en einde niet altijd. Daarom een eigen stand met klokken, zodat een zin nooit de rest tegenhoudt.
-let waiting = [], talking = null, unlocked = false;
+const DESK = matchMedia('(hover: hover) and (pointer: fine)').matches; // computer: speaker open tijdens het hele potje
+const keep = () => DESK && !!S;
+// Browsers geven pas geluid na een tik. Alvast ophalen zodra er een potje aankomt.
+function ear() { if (document.hidden || !S || !prefs.voice) { if (!S || !prefs.voice || document.hidden) voice.rest(600); return; } speaker(); voice.wake(keep()); voice.load().catch(() => {}); }
+document.addEventListener('click', () => setTimeout(ear)); document.addEventListener('visibilitychange', ear);
+// Praat hij nog, dan maakt hij zijn zin af. queue: achter de wachtende zin aan, anders vervangt de nieuwe zin wat nog wachtte.
+let waiting = [], talking = null;
 function say(t, queue) {
-  if (!prefs.voice || !window.speechSynthesis) return;
-  if (talking) { waiting = queue ? [...waiting, t] : [t]; return; }
-  speak(t, 0);
+  if (!prefs.voice) return; if (talking) { waiting = queue ? [...waiting, t] : [t]; return; }
+  const me = talking = {}; speaker();
+  voice.talk(t, (S?.g?.players || []).map(p => sayable(p.name)), keep()).catch(() => {}).then(() => new Promise(r => setTimeout(r, 160))).then(() => {
+    if (talking !== me) return; talking = null; if (waiting.length) { const [n, ...rest] = waiting; waiting = []; say(n); waiting = rest; }
+  });
 }
-function speak(t, tries) {
-  const y = speechSynthesis, u = new SpeechSynthesisUtterance(t), v = tries ? null : pickVoice(y.getVoices()), me = talking = { u }; // u vasthouden, anders ruimt Safari hem op
-  const stop = () => { clearTimeout(me.a); clearTimeout(me.b); }, done = () => { if (talking !== me) return; stop(); talking = null; setTimeout(() => { if (talking) return; if (!waiting.length) return; const [n, ...rest] = waiting; waiting = rest; speak(n, 0); }, 160); };
-  u.lang = v?.lang.replace('_', '-') || 'en-GB'; if (v) u.voice = v;
-  // Laag en bedaard: een oudere man. Lukt dat niet, dan de gewone stem van het toestel.
-  if (!tries) { u.rate = /eighty!/.test(t) ? .72 : .88; u.pitch = /!$/.test(t) ? .75 : .6; }
-  u.onstart = () => clearTimeout(me.a); u.onend = done; u.onerror = done;
-  const go = () => { if (talking !== me) return; speaker(); y.resume(); y.speak(u); };
-  me.a = setTimeout(() => { if (talking !== me) return; stop(); y.cancel(); if (tries) done(); else speak(t, 1); }, 2500); // niet begonnen
-  me.b = setTimeout(() => { if (talking === me) { y.cancel(); done(); } }, 2500 + t.length * 110); // einde nooit gemeld
-  // Hangt er nog iets, zoals de lege zin hieronder? Eerst weg, en dan even wachten: iPhone slikt een zin direct na cancel in.
-  if (y.speaking || y.pending || tries) { y.cancel(); setTimeout(go, 150); } else go();
-  unlocked = true;
-}
-const hush = () => { waiting = []; if (talking) { clearTimeout(talking.a); clearTimeout(talking.b); talking = null; window.speechSynthesis?.cancel(); } };
-window.speechSynthesis?.getVoices(); // lijst alvast laden
-// iPhone spreekt pas na een tik: een lege zin, alleen als er in een potje nog niets gezegd is
-document.addEventListener('click', () => { if (DESK || !window.speechSynthesis || unlocked || !S || !prefs.voice) return; unlocked = true; const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.lang = 'en-GB'; speechSynthesis.speak(u); });
+const hush = () => { waiting = []; talking = null; voice.quiet(); };
 // Roept elke volle beurt een keer om, ook die van de ander, en daarna het begin van een leg
 function callOut() {
   if (derive(S.g).winner < 0 && mine(derive(S.g)) && unsure() >= 0) return; // eerst antwoord, dan pas omroepen
@@ -163,7 +140,7 @@ function setup(mode) {
     ${flip('party', T('Winmuziek'))}
     ${mode === 'online' ? flip('talk', T('Praten')) : ''}</div>
     </div><div class="end"><button class="btn go" id="go">${mode === 'online' ? T('Maak potje') : 'Start'}</button></div></div>`);
-  wireSeg(); on('#back', home); on('#join', () => join(''));
+  wireSeg(); if (prefs.voice) voice.load().catch(() => {}); on('#back', home); on('#join', () => join(''));
   if (mode === 'bot') {
     const l = $('#lvl'), f = () => {
       const v = prefs.bot = +l.value, avg = LEVELS[v - 1]; save(); $('#avg').textContent = v; $('#rank').textContent = T(rank(avg)); $('#ravg').textContent = T('gooit {0} per beurt', avg);

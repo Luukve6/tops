@@ -15,3 +15,7 @@ Lokaal: `python3 -m http.server 4173`. Tests: `test/run.sh`, `node test/hard.tes
 Camera werkt alleen via https (of localhost).
 
 Lettertypen: Archivo (OFL, zie `fonts/OFL.txt`), cijfers daarvan bewerkt als "Tops Cijfer".
+
+## Stem
+
+De omroeper is Edwin uit [mesm-tts](https://huggingface.co/mesmertech/mesm-tts) (Apache 2.0, zie `vendor/stem/LICENSE` en `NOTICE`). De stem rekent in de browser zelf: `js/voice.js` speelt hem af, `js/names.js` regelt de uitspraak van namen.

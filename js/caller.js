@@ -2,6 +2,7 @@
 // Regels: score van de beurt, daarna wat de volgende speler nodig heeft als die kan uitgooien.
 // Alleen het getal, nooit welke dubbel (WDF-regels). Kapot of nul is "No score".
 import { derive, route } from './rules.js';
+import { sayable } from './names.js';
 
 const ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
 const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
@@ -11,7 +12,8 @@ export function words(n) {
 }
 const ORD = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth'];
 const cap = t => t[0].toUpperCase() + t.slice(1);
-export const calledName = (g, i, bot) => g.players[i].name || (bot && i === 1 ? 'Computer' : `Player ${words(i + 1)}`);
+const own = n => { const t = sayable(n); return /[a-z\d]/i.test(t) ? t : ''; }; // alleen wat een Engelse stem kan zeggen
+export const calledName = (g, i, bot) => own(g.players[i].name) || (bot && i === 1 ? 'Computer' : `Player ${words(i + 1)}`);
 
 // g.cur is een volle beurt
 export function visitCall(g, bot) {
@@ -30,11 +32,3 @@ export function lastCall(g, bot) {
   return n ? { n, text: visitCall(open ? g : { ...g, visits: g.visits.slice(0, -1), cur: g.visits.at(-1) }, bot) } : { n: 0, text: '' };
 }
 export const legFresh = g => { const s = derive(g); return s.winner < 0 && !g.cur.length && s.pl.every(p => p.last === null); };
-
-// Beste Engelse stem: Britse man eerst, nooit een Nederlandse of grapstem
-const JOKE = /albert|bad news|bahh|bells|boing|bubbles|cellos|wobble|good news|jester|junior|organ|superstar|ralph|trinoids|whisper|zarvox|fred|kathy|eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley/i;
-const MALE = /daniel|arthur|oliver|male|ryan|george|thomas|james/i;
-export function pickVoice(list) {
-  const rank = v => { const l = v.lang.replace('_', '-').toLowerCase(); if (!l.startsWith('en')) return -1; return (l === 'en-gb' ? 40 : /en-(ie|au)/.test(l) ? 20 : 10) + (JOKE.test(v.name) ? -9 : 0) + (MALE.test(v.name) && !/female/i.test(v.name) ? 15 : 0) + (/enhanced|premium|natural/i.test(v.name) ? 3 : 0); };
-  return [...list].map(v => [rank(v), v]).filter(x => x[0] >= 0).sort((a, b) => b[0] - a[0])[0]?.[1] || null;
-}
