@@ -3,9 +3,10 @@
 const EN = {
   'Terug': 'Back', 'Gooi jij, dan schrijf ik.': 'You throw, I’ll mark.', 'Jouw naam op het bord': 'Your name on the scoreboard', 'Naam': 'Name',
   'Verder met je wedstrijd': 'Resume your match', 'Jij thuis, je maat op vakantie': 'You at home, your mate on holiday',
-  'Van kroegspeler tot prof': 'From pub player to pro', 'Samen': 'Together', 'Om en om op één bord': 'Turn by turn on one board',
+  'Kies zelf hoe goed hij is': 'Choose how good it is', 'Samen': 'Together', 'Om en om op één bord': 'Turn by turn on one board',
   'Kost niks. Een account heb je niet nodig.': 'Costs nothing. You don’t need an account.',
-  'Online spelen': 'Play online', 'Tegen de computer': 'Play the computer', 'Samen op één bord': 'Together on one board', 'gemiddeld per beurt gooit de computer': 'is what the computer averages per turn', 'Niveau van de computer': 'Computer level',
+  'Online spelen': 'Play online', 'Tegen de computer': 'Play the computer', 'Samen op één bord': 'Together on one board', 'gemiddeld per beurt': 'average per turn', 'Gemiddelde van de computer': 'Computer average', 'Lager': 'Lower', 'Hoger': 'Higher', 'Foutloos': 'Perfect', 'uit in {0} pijlen, sneller kan niet': 'out in {0} darts, as fast as it gets',
+  'Kroegspeler': 'Pub player', 'Clubspeler': 'Club player', 'Topspeler': 'Top player', 'Prof van tv': 'TV pro', 'Beter dan elke prof': 'Better than any pro', 'Bijna foutloos': 'Nearly perfect', 'Beginner': 'Beginner',
   'Naam van speler 2': 'Name of player 2', 'Speler {0}': 'Player {0}', 'Ik heb een code gekregen': 'I have a code',
   'Tellen': 'Scoring', 'Zelf': 'Manual', 'Vanaf': 'Start at', 'Legs winnen': 'Legs to win', 'Uitgooien': 'Finish on', 'Dubbel': 'Double', 'Alles mag': 'Anything', 'Omroeper': 'Caller', 'Aan': 'On', 'Uit': 'Off', 'Praten': 'Voice chat', 'Maak wedstrijd': 'Create match',
   'Wacht tot je vriend meedoet': 'Waiting for your friend to join', 'Verbinden': 'Connecting', 'Verbonden': 'Connected', 'Nog niemand met deze code. Ik blijf proberen.': 'Nobody on this code yet. Still trying.', 'Geen internet. Ik probeer het opnieuw.': 'No internet. Trying again.', 'Code nog in gebruik. Ik probeer het opnieuw.': 'Code still in use. Trying again.',

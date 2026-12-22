@@ -1,6 +1,6 @@
 import { label, dart, MISS, project, fromPoints } from './board.js';
 import { newGame, derive, addDart, setDart, endVisit, undo, routeText, route, addTotal, totalError } from './rules.js';
-import { LEVELS, throwDart } from './bot.js';
+import { throwDart, ceiling, rank, oldLevel, AVG_MIN, AVG_MAX } from './bot.js';
 import { Camera, place } from './camera.js';
 import { Demo } from './demo.js';
 import { Link, makeCode, cleanCode, readGame } from './net.js';
@@ -11,13 +11,13 @@ import { T, lang, setLang, detect, flag } from './i18n.js';
 const $ = (s, r = document) => r.querySelector(s), app = $('#app');
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('tops.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('tops.' + k, JSON.stringify(v)); } catch { /* privémodus */ } }, del(k) { try { localStorage.removeItem('tops.' + k); } catch { /* idem */ } } };
-const prefs = { name: '', level: 3, start: 501, legs: 1, out: 'double', voice: true, talk: true, count: 'cam', ...store.get('prefs', {}) };
+const prefs = { name: '', avg: 40, start: 501, legs: 1, out: 'double', voice: true, talk: true, count: 'cam', ...store.get('prefs', {}) };
 const save = () => store.set('prefs', prefs);
 setLang(prefs.lang || detect()); // eigen keuze gaat voor; taal wordt nooit naar de ander gestuurd
 const demoMode = new URLSearchParams(location.search).has('demo');
 
 /* ---------- Toestand ---------- */
-let S = null;       // sessie: { mode: bot|local|online, g, me, level, code }
+let S = null;       // sessie: { mode: bot|local|online, g, me, avg, code }
 let link = null, linkState = '', cam = null, demo = null, micTrack = null, remote = null, remoteView = null;
 let screen = '', timers = [], botHoles = [], queue = [], doubt = {}, status = '', winSeen = -1, wake = null;
 const later = (f, ms) => { const t = setTimeout(f, ms); timers.push(t); return t; };
@@ -30,6 +30,8 @@ const ICON = {
   back: cut('M11 3.500 13.300 5.800 8.700 10.400H22V13.600H8.700L13.300 18.200 11 20.500 2.500 12Z'),
   del: cut('M8 4H23V20H8L1 12ZM12 7.700 10.200 9.500 12.700 12 10.200 14.500 12 16.300 14.500 13.800 17 16.300 18.800 14.500 16.300 12 18.800 9.500 17 7.700 14.500 10.200Z'),
   cam: cut('M2 7H7L9 4H15L17 7H22V20H2ZM12 9A4.300 4.300 0 1 0 12 17.600 4.300 4.300 0 1 0 12 9Z'),
+  minus: cut('M4 10.500H20V13.500H4Z'),
+  plus: cut('M10.500 4H13.500V10.500H20V13.500H13.500V20H10.500V13.500H4V10.500H10.500Z'),
   menu: cut('M3 4.500H21V7.500H3ZM3 10.500H21V13.500H3ZM3 16.500H21V19.500H3Z'),
 };
 const BACK = () => `<button type="button" class="icon back" id="back" aria-label="${T('Terug')}">${ICON.back}</button>`, head = t => `<header class="hd">${BACK()}<h1>${t}</h1></header>`;
@@ -71,7 +73,7 @@ function home() {
     ${resume ? `<button class="btn go" id="resume">${T('Verder met je wedstrijd')}</button>` : ''}
     <div class="modes wide">
       <button class="pick" data-mode="online">${PIC.online}<span><b>Online</b><small>${T('Jij thuis, je maat op vakantie')}</small></span></button>
-      <button class="pick" data-mode="bot">${PIC.bot}<span><b>Computer</b><small>${T('Van kroegspeler tot prof')}</small></span></button>
+      <button class="pick" data-mode="bot">${PIC.bot}<span><b>Computer</b><small>${T('Kies zelf hoe goed hij is')}</small></span></button>
       <button class="pick" data-mode="local">${PIC.local}<span><b>${T('Samen')}</b><small>${T('Om en om op één bord')}</small></span></button>
     </div>
     <p class="lead end">${T('Kost niks. Een account heb je niet nodig.')}</p></div>`);
@@ -86,7 +88,7 @@ const name = d => d.v ? label(d) : T('Mis');
 
 function setup(mode) {
   show('setup', `<div class="page">${head(`${{ online: T('Online spelen'), bot: T('Tegen de computer'), local: T('Samen op één bord') }[mode]}`)}<div class="side">
-    ${mode === 'bot' ? `<div class="level"><output id="avg"></output><p>${T('gemiddeld per beurt gooit de computer')}</p><input type="range" id="lvl" min="0" max="9" value="${prefs.level}" aria-label="${T('Niveau van de computer')}"></div>` : ''}
+    ${mode === 'bot' ? `<div class="level"><output id="avg"></output><p><b id="rank"></b><span id="ravg"></span></p><div class="slide"><button type="button" class="step" id="less" aria-label="${T('Lager')}">${ICON.minus}</button><input type="range" id="lvl" min="${AVG_MIN}" max="${AVG_MAX}" value="${prefs.avg}" aria-label="${T('Gemiddelde van de computer')}"><button type="button" class="step" id="more" aria-label="${T('Hoger')}">${ICON.plus}</button></div></div>` : ''}
     ${mode === 'local' ? `<label class="field"><span>${T('Naam van speler 2')}</span><input type="text" id="p2" maxlength="14" placeholder="${T('Speler {0}', 2)}"></label>` : ''}
     ${mode === 'online' ? `<button class="btn" id="join">${T('Ik heb een code gekregen')}</button>` : ''}
     </div><div class="opts wide">
@@ -98,12 +100,19 @@ function setup(mode) {
     ${mode === 'online' ? `<div class="opt"><span>${T('Praten')}</span>${seg('talk', [[true, T('Aan')], [false, T('Uit')]])}</div>` : ''}
     </div><div class="end"><button class="btn go" id="go">${mode === 'online' ? T('Maak wedstrijd') : 'Start'}</button></div></div>`);
   wireSeg(); on('#back', home); on('#join', () => join(''));
-  if (mode === 'bot') { const f = () => { prefs.level = +$('#lvl').value; $('#avg').textContent = LEVELS[prefs.level].avg; save(); }; $('#lvl').addEventListener('input', f); f(); }
+  if (mode === 'bot') {
+    const l = $('#lvl'), f = () => {
+      const v = prefs.avg = +l.value, top = ceiling(prefs.start, prefs.out), perfect = v >= top; save(); $('#avg').textContent = v;
+      $('#rank').textContent = perfect ? T('Foutloos') : T(rank(v)); $('#ravg').textContent = perfect ? T('uit in {0} pijlen, sneller kan niet', Math.round(prefs.start / top * 3)) : T('gemiddeld per beurt');
+      l.setAttribute('aria-valuetext', `${v}, ${$('#rank').textContent}`); $('#less').disabled = v <= AVG_MIN; $('#more').disabled = v >= AVG_MAX;
+    };
+    l.addEventListener('input', f); on('[data-seg]', f); on('#less', () => { l.value = +l.value - 1; f(); }); on('#more', () => { l.value = +l.value + 1; f(); }); f();
+  }
   on('#go', () => {
     const base = { start: prefs.start, legs: prefs.legs, out: prefs.out };
     if (mode === 'online') return hostGame(base);
     const other = mode === 'bot' ? '' : $('#p2').value.trim();
-    S = { mode, me: 0, level: prefs.level, g: newGame({ ...base, players: [{ name: myName() }, { name: other }] }) }; begin();
+    S = { mode, me: 0, avg: prefs.avg, g: newGame({ ...base, players: [{ name: myName() }, { name: other }] }) }; begin();
   });
 }
 
@@ -123,7 +132,7 @@ function hello() { link.send({ t: 'hello', name: myName() }); if (S?.g) link.sen
 function sendView() { link?.send({ t: 'view', v: cam?.view() || null, cam: useCam() }); }
 function sendStream() { if (!link) return; const v = cam?.stream?.getVideoTracks()[0]; const tr = [v, micTrack].filter(Boolean); link.setStream(tr.length ? new MediaStream(tr) : null); }
 async function mic() { if (!prefs.talk || micTrack || demoMode) return; try { micTrack = (await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })).getAudioTracks()[0]; } catch { micTrack = null; } }
-function push() { if (S?.mode === 'online') link?.send({ t: 'state', g: S.g }); if (S) store.set('match', { at: Date.now(), mode: S.mode, me: S.me, level: S.level, code: S.code, g: S.g }); }
+function push() { if (S?.mode === 'online') link?.send({ t: 'state', g: S.g }); if (S) store.set('match', { at: Date.now(), mode: S.mode, me: S.me, avg: S.avg, code: S.code, g: S.g }); }
 function onMessage(m) {
   if (!S) return;
   if (m.t === 'hello' && S.g) { const i = 1 - S.me, n = String(m.name || '').slice(0, 14); if (S.me === 0 && S.g.players[i].name !== n) { S.g.players[i].name = n; S.g.rev++; push(); } S.met = true; onLink(); }
@@ -165,7 +174,7 @@ function join(code) {
 }
 function restore(o) {
   if (o.mode === 'online') { const g = readGame(o.g); if (!g) return home(); S = { ...o, g, met: true }; openLink(o.code, o.me === 0); }
-  else S = { ...o };
+  else S = { ...o, avg: o.avg ?? oldLevel(o.level) };
   begin();
 }
 async function begin() {
@@ -366,7 +375,7 @@ function botTurn() {
     if (screen !== 'play' || S?.g !== game) { botBusy = false; return; }
     const s = derive(game); if (s.turn !== 1) { botBusy = false; return; }
     if (s.cur.full) { setTimeout(() => { botBusy = false; if (S?.g !== game || derive(game).turn !== 1 || !derive(game).cur.full) return; endVisit(game); botHoles = []; push(); refresh(true); queue.splice(0).forEach(autoDart); }, 1500); return; }
-    const d = throwDart(s.cur.rem, s.left, game.out, S.level); botHoles.push(d); addDart(game, d); push(); refresh(); setTimeout(step, 900);
+    const d = throwDart(s.cur.rem, s.left, game.out, S.avg, game.start); botHoles.push(d); addDart(game, d); push(); refresh(); setTimeout(step, 900);
   };
   setTimeout(step, 900);
 }
