@@ -418,16 +418,27 @@ function finishVisit() {
   const s = derive(S.g); if (!mine(s) || s.winner >= 0) return; stopTimers(); endVisit(S.g); doubt = {}; closing = false; push(); refresh();
   const n = derive(S.g); if (screen === 'play' && queue.length && mine(n)) queue.splice(0).forEach(autoDart);
 }
+// De computer gooit in het tempo van een echte speler: eerst praat de omroeper uit, dan loopt hij naar de lijn,
+// mikt, en haalt na drie pijlen de pijlen uit het bord. Zonder omroeper blijven de pauzes even lang.
+const PACE = { walk: 3200, breath: 1500, aim: 1700, look: 2200 };
+const talkingNow = () => prefs.voice && !!(talking || waiting.length);
 let botBusy = false;
 function botTurn() {
   if (botBusy) return; botBusy = true; const game = S.g;
-  const step = () => {
-    if (screen !== 'play' || S?.g !== game) { botBusy = false; return; }
-    const s = derive(game); if (s.turn !== 1) { botBusy = false; return; }
-    if (s.cur.full) { setTimeout(() => { botBusy = false; if (S?.g !== game || derive(game).turn !== 1 || !derive(game).cur.full) return; endVisit(game); push(); refresh(true); queue.splice(0).forEach(autoDart); }, 1500); return; }
-    const d = throwDart(s.cur.rem, s.left, game.out, S.avg, game.start); addDart(game, d); push(); refresh(); setTimeout(step, 900);
+  const mineNow = () => screen === 'play' && S?.g === game && derive(game).turn === 1;
+  // Wacht minstens ms, en nog breath na de laatste zin van de omroeper (hooguit 12 s)
+  const pause = (ms, then) => {
+    const from = Date.now(); let quiet = from - PACE.breath;
+    const tick = () => { if (!mineNow()) { botBusy = false; return; } const t = Date.now(); if (talkingNow()) quiet = t; if (t - from >= 12000 || (t - from >= ms && t - quiet >= PACE.breath)) then(); else setTimeout(tick, 100); };
+    setTimeout(tick, 100);
   };
-  setTimeout(step, 900);
+  const step = () => {
+    const s = derive(game);
+    if (s.cur.full) return pause(PACE.look, () => { botBusy = false; if (!derive(game).cur.full) return refresh(true); endVisit(game); push(); refresh(true); queue.splice(0).forEach(autoDart); });
+    addDart(game, throwDart(s.cur.rem, s.left, game.out, S.avg, game.start)); push(); refresh(); if (derive(game).winner >= 0) { botBusy = false; return; }
+    if (derive(game).cur.full) return step(); setTimeout(() => pause(0, step), PACE.aim - 100 + Math.random() * 700);
+  };
+  pause(PACE.walk, step);
 }
 
 /* ---------- Invoer en menu ---------- */
