@@ -24,13 +24,13 @@ const later = (f, ms) => { const t = setTimeout(f, ms); timers.push(t); return t
 const stopTimers = () => { timers.forEach(clearTimeout); timers = []; };
 const useCam = () => !!cam?.H;
 
-// Uitgeknipt, net als de rest
+// Volle vormen met rechte hoeken
 const cut = d => `<svg viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="${d}"/></svg>`;
 const ICON = {
-  back: cut('M1.500 12.300 11 3.200 13.400 5.700 8.600 10.400 22.300 9.900 22.500 13.600 8.700 14 13.700 18.500 11.300 21.200Z'),
-  del: cut('M8.200 4.300 22.300 4.900 21.800 19.400 7.800 19.900 1.200 12.300ZM11.200 7.800 9.400 9.700 12.200 12.200 9.600 14.700 11.400 16.500 14 13.900 16.700 16.300 18.500 14.400 15.800 12 18.300 9.500 16.500 7.700 14 10.200Z'),
-  cam: cut('M1.600 7.200 7 6.700 8.700 3.500 15.600 3.300 17.400 6.600 22.500 6.900 22.200 20.200 2 20.700ZM12 8.700 8.300 10.600 7.600 14.400 10.300 17.300 14.300 16.900 16.400 13.500 15.200 10Z'),
-  menu: cut('M2.500 4.300 21.600 3.700 21.500 7 2.700 7.400ZM2.300 10.500 21.300 10.700 21.500 13.900 2.500 13.600ZM2.700 17.200 21.700 16.700 21.500 20 2.500 20.400Z'),
+  back: cut('M11 3.500 13.300 5.800 8.700 10.400H22V13.600H8.700L13.300 18.200 11 20.500 2.500 12Z'),
+  del: cut('M8 4H23V20H8L1 12ZM12 7.700 10.200 9.500 12.700 12 10.200 14.500 12 16.300 14.500 13.800 17 16.300 18.800 14.500 16.300 12 18.800 9.500 17 7.700 14.500 10.200Z'),
+  cam: cut('M2 7H7L9 4H15L17 7H22V20H2ZM12 9A4.300 4.300 0 1 0 12 17.600 4.300 4.300 0 1 0 12 9Z'),
+  menu: cut('M3 4.500H21V7.500H3ZM3 10.500H21V13.500H3ZM3 16.500H21V19.500H3Z'),
 };
 const BACK = () => `<button type="button" class="icon back" id="back" aria-label="${T('Terug')}">${ICON.back}</button>`, head = t => `<header class="hd">${BACK()}<h1>${t}</h1></header>`;
 function show(name, html) {
