@@ -124,7 +124,10 @@ async function keepAwake() { try { if ((S || sender) && !wake) { wake = await na
 document.addEventListener('visibilitychange', () => { if (!document.hidden && (S || sender)) keepAwake(); });
 
 /* ---------- Start ---------- */
+let stale = false;
+function renew() { if (stale && screen === 'home' && document.activeElement?.tagName !== 'INPUT') location.reload(); }
 function home() {
+  if (stale) { screen = 'home'; return location.reload(); }
   leave(); const old = store.get('match', null), resume = old && Date.now() - old.at < 3 * 36e5;
   show('home', `${wall()}<div class="page"><div class="brand">${mark()}<span>Tops</span><button class="lang" id="lang" aria-label="${lang === 'nl' ? 'Switch to English' : 'Schakel naar Nederlands'}">${flag(lang)}${lang.toUpperCase()}</button></div>
     <h1>${T('Potje darten?')}</h1>
@@ -601,5 +604,10 @@ function leave() {
 function boot() { const f = location.hash.match(/^#cam-(.+)$/i); if (f) return camJoin(cleanCode(f[1])); const c = cleanCode(location.hash.slice(1)); if (c.length === 6) join(c); else home(); }
 window.addEventListener('hashchange', () => { if (!S) boot(); });
 window.addEventListener('DOMContentLoaded', boot); if (document.readyState !== 'loading') boot();
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+// Nieuwe versie: vanzelf herladen, maar alleen op het beginscherm, nooit tijdens een potje. Zo blijft een open tabblad niet dagen oud.
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  const sw = navigator.serviceWorker, had = !!sw.controller;
+  sw.addEventListener('controllerchange', () => { if (!had) return; stale = true; renew(); });
+  sw.register('sw.js').then(r => { const look = () => { if (!document.hidden) r.update().catch(() => {}); }; document.addEventListener('visibilitychange', look); setInterval(look, 6e5); }).catch(() => {});
+}
 if (demoMode) window.tops = { get S() { return S; }, get cam() { return cam; }, get demo() { return demo; }, get link() { return link; }, get phone() { return phone; }, get sender() { return sender; }, derive };
