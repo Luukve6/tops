@@ -2,7 +2,7 @@
 @font-face { font-family: "Tops Cijfer"; src: url("../fonts/tops-cijfer.woff2") format("woff2"); font-display: block; }
 @font-face { font-family: "Archivo Tops"; src: url("../fonts/archivo.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
 :root {
-  --ink: #123c70; --panel: #1a4b88; --raise: #24599b; --line: #4c83bd;
+  --ink: #123c70; --wax: #0c2340; --panel: #1a4b88; --raise: #24599b; --line: #4c83bd;
   --bone: #fffaf0; --mute: #c9dcef; --sky: #7fcbff; --sky-deep: #5fb9f5; --ice: #d3eafb; --warn: #ffc857; --shade: rgb(12 40 76 / .88);
   --num: "Tops Cijfer", "Arial Narrow", sans-serif; --text: "Archivo Tops", system-ui, sans-serif;
   --r: 0; --pad: clamp(14px, 4.4vw, 22px); --fast: 140ms;
@@ -61,7 +61,9 @@ input.code { font: 400 28px/1 var(--num); text-transform: uppercase; min-height:
 .seg.num button { font: 400 20px/1 var(--num); }
 /* Schuifje: rond zoals op de telefoon, in ons blauw */
 .flips { display: grid; } .flip { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 46px; padding: 0; text-align: left; font-size: 16px; font-weight: 600; color: var(--bone); }
-.flip + .flip { border-top: 1px solid var(--raise); }
+/* Volume in dezelfde rij als de schuifjes */
+.vol { display: grid; grid-template-columns: auto minmax(0, 1fr) 2.2em; gap: 14px; align-items: center; min-height: 46px; font-size: 16px; font-weight: 600; } .vol output { text-align: right; font-variant-numeric: tabular-nums; } .flip small { display: block; font-weight: 400; font-size: 13px; color: var(--mute); }
+.flip + .vol, .vol + .flip, .flip + .flip { border-top: 1px solid var(--raise); }
 .flip i { flex: none; width: 52px; height: 32px; padding: 3px; border-radius: 16px; background: var(--panel); box-shadow: inset 0 0 0 2px var(--line); transition: background-color var(--fast), box-shadow var(--fast); }
 .flip i::before { content: ""; display: block; width: 26px; height: 26px; border-radius: 50%; background: var(--mute); transition: transform var(--fast), background-color var(--fast); }
 .flip[aria-checked=true] i { background: var(--sky); box-shadow: inset 0 0 0 2px var(--sky); } .flip[aria-checked=true] i::before { transform: translateX(20px); background: var(--bone); }
@@ -102,13 +104,17 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 /* Op het beginscherm zetten */
 .put { list-style: none; margin: 0; padding: 0; display: grid; counter-reset: put; } .put li { display: flex; align-items: center; gap: 16px; min-height: 64px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 17px; } .put svg { flex: none; width: 28px; height: 28px; color: var(--sky); }
 /* Winmuziek: balkje onderin. YouTube wil de speler altijd in beeld, minstens 200 x 200; het pijltje maakt hem groot */
-.party { position: fixed; z-index: 5; left: 0; right: 0; bottom: 0; display: grid; justify-items: end; pointer-events: none; } .party > * { pointer-events: auto; }
+.party { position: fixed; z-index: 5; left: 0; right: 0; bottom: 0; display: grid; justify-items: end; pointer-events: none; visibility: hidden; } .party.on { visibility: visible; } .on > * { pointer-events: auto; }
 .tube { width: 200px; height: 200px; background: var(--panel); } .tube iframe { display: block; width: 100%; height: 100%; border: 0; } .big .tube { width: 100%; max-width: 720px; height: auto; aspect-ratio: 16 / 9; min-height: 200px; }
 .song { width: 100%; display: flex; align-items: center; gap: 6px; padding: 8px 8px calc(var(--sb) + 8px) var(--pad); background: var(--panel); border-top: 3px solid var(--sky); } .song p { flex: 1; min-width: 0; } .song b, .song small { display: block; } .song b { font-weight: 600; } .song small { color: var(--mute); font-size: 13px; }
-.song .icon { width: 44px; height: 44px; } .song .icon::before { background: var(--raise); } .song .go { color: var(--ink); } .song .go::before { background: var(--sky); } .big #fold svg { transform: scaleY(-1); } .page:has(+ .party) { padding-bottom: 92px; } .page:has(+ .party.big) { padding-bottom: 320px; }
+.song .icon { width: 44px; height: 44px; } .song .icon::before { background: var(--raise); } .song .go { color: var(--ink); } .song .go::before { background: var(--sky); } .big #fold svg { transform: scaleY(-1); } #app:has(+ .on) .page { padding-bottom: 92px; } #app:has(+ .on.big) .page { padding-bottom: 320px; }
+/* Plaat: staat op een breed scherm groot naast de video. Op een telefoon staat hij klein in de balk. */
+.vinyl { display: block; } .party > .vinyl { display: none; } .song .vinyl { flex: none; width: 52px; height: 52px; margin-left: -4px; } .wax { fill: var(--wax); } .groove { fill: none; stroke: var(--line); stroke-width: 1; } .shine { fill: var(--raise); opacity: .55; } .disc { fill: var(--sky); } .hole { fill: var(--wax); } .vinyl text { fill: var(--ink); font: 700 15px var(--text); text-anchor: middle; }
+.turn { transform-origin: 100px 100px; animation: turn 1.8s linear infinite paused; } .spin .turn { animation-play-state: running; } @keyframes turn { to { transform: rotate(360deg); } } @media (prefers-reduced-motion: reduce) { .turn { animation: none; } }
+@media (max-width: 359px) { .song small { display: none; } .song .vinyl { width: 44px; height: 44px; } .song b { font-size: 14px; } }
 /* Het videoblok mag de cijfers niet bedekken */
-@media (max-width: 699px) { .page:has(+ .party:not(.big)) .end { margin-right: calc(200px - var(--pad) + 10px); min-height: 180px; align-content: end; } .page:has(+ .party) .stats td, .page:has(+ .party) .stats th { padding-block: 4px; } .page:has(+ .party) .result { font-size: clamp(52px, 11dvh, 96px); } }
-@media (min-width: 700px) { .page:has(+ .party:not(.big)) { padding-bottom: 280px; } }
+@media (max-width: 699px) { #app:has(+ .on:not(.big)) .page .end { margin-right: calc(200px - var(--pad) + 10px); min-height: 180px; align-content: end; } #app:has(+ .on) .page .stats td, #app:has(+ .on) .page .stats th { padding-block: 4px; } #app:has(+ .on) .page .result { font-size: clamp(52px, 11dvh, 96px); } }
+@media (min-width: 700px) { #app:has(+ .on:not(.big)) .page { padding-bottom: 280px; } .party:not(.big) { grid-template-columns: 1fr 200px; } .party:not(.big) > .tube { grid-area: 1 / 2; position: relative; } .party:not(.big) > .song { grid-column: 1 / 3; } .party:not(.big) > .vinyl { display: block; grid-area: 1 / 1; width: 200px; height: 200px; margin-right: 16px; } .party:not(.big) > .song .vinyl { display: none; } }
 .tray { background: var(--ink); padding: 12px var(--pad) calc(var(--sb) + 8px); display: grid; gap: 8px; width: 100%; max-width: 520px; margin: 0 auto; }
 .tray h2 { font-size: 22px; } .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 

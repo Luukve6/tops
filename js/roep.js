@@ -45,8 +45,11 @@ export function force(y, much = 1) {
   for (let k = 1; k < n - 1; k++) g[k] = (g[k - 1] + g[k] + Math.min(g[k], g[k + 1])) / 3; for (let i = 0; i < o.length; i++) { const k = i / F | 0, f = i / F - k; o[i] *= g[k] * (1 - f) + g[Math.min(n - 1, k + 1)] * f; }
   top = 1e-6; for (const v of o) top = Math.max(top, Math.abs(v)); const d = (1 + 1.6 * much) / top; for (let i = 0; i < o.length; i++) o[i] = Math.tanh(o[i] * d); return o;
 }
-// Stukken aan elkaar met een korte overvloeiing
-export function glue(parts, lap = 480) {
-  const n = parts.reduce((s, p) => s + p.length - lap, lap), o = new Float32Array(n); let at = 0;
-  parts.forEach((p, k) => { for (let i = 0; i < p.length; i++) { const a = k && i < lap ? Math.sin(Math.PI / 2 * i / lap) : 1, e = p.length - 1 - i, b = k < parts.length - 1 && e < lap ? Math.sin(Math.PI / 2 * e / lap) : 1; o[at + i] += p[i] * a * b; } at += p.length - lap; }); return o;
+// Een vleugje zaal: korte, zachte weerkaatsingen die in zo'n halve seconde wegsterven
+export function hall(y, wet = .045, len = .7) {
+  const n = len * RATE | 0, o = new Float32Array(y.length + n), z = new Float32Array(y.length); o.set(y);
+  let l = 0; for (let i = 0; i < y.length; i++) z[i] = l += (y[i] - l) * .45; // doffer dan de stem zelf
+  let seed = 5; const r = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  for (let d = .028 * RATE; d < n; d += 8 + r() * 28) { const g = (r() < .5 ? -1 : 1) * wet * Math.exp(-5 * d / n), D = d | 0; for (let i = 0; i < z.length; i++) o[D + i] += z[i] * g; }
+  return o;
 }

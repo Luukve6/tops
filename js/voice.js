@@ -1,20 +1,22 @@
 // De omroeper: een kleine AI-stem (Edwin, Brits) die op het toestel zelf rekent. Alleen eigen geluid via Web Audio, nooit de
 // ingebouwde stem van het toestel: die opent en sluit de speaker bij elke zin, en dat hoor je als een tik.
 import { nameSounds } from './names.js';
-import { sing, force, glue } from './roep.js';
+import { sing, force, hall } from './roep.js';
 const DIR = new URL('../vendor/stem/', import.meta.url), RATE = 24000;
 // Iets langzamer afspelen maakt de stem lager en ouder
 const LOW = .93, LEAD = .12, GAP = .2;
-let engine = null, ctx = null, cur = null, resting = 0, tone = null;
+let engine = null, ctx = null, master = null, loud = 1, cur = null, resting = 0, tone = null;
 const get = async (f, kind) => { const r = await fetch(new URL(f, DIR)); if (!r.ok) throw new Error(`${f}: ${r.status}`); return r[kind](); };
 // Haalt de stem een keer op (7 MB) en houdt hem vast. Lukt het niet, dan mag een volgende zin het opnieuw proberen.
 export const load = () => engine ||= (async () => {
   const [pdn, plx, tok, mis, chain] = await Promise.all(['pdn.mjs', 'plx2.mjs', 'tokenizer.mjs', 'misaki_lite.mjs', 'espeak_chain.mjs'].map(f => import(new URL(f, DIR).href)));
-  const fast = pdn.relaxedSimdSupported(), [model, wasm, words, nn, json] = await Promise.all([get('edwin.pdn', 'arrayBuffer'), get(fast ? 'pdn_r.wasm' : 'pdn.wasm', 'arrayBuffer'), get('us.plx2', 'arrayBuffer'), get('plx2_nn.wasm', 'arrayBuffer'), get('tokenizer.json', 'json')]);
+  const fast = pdn.relaxedSimdSupported(), [model, wasm, words, nn, json, big] = await Promise.all([get('edwin.pdn', 'arrayBuffer'), get(fast ? 'pdn_r.wasm' : 'pdn.wasm', 'arrayBuffer'), get('us.plx2', 'arrayBuffer'), get('plx2_nn.wasm', 'arrayBuffer'), get('tokenizer.json', 'json'), get('one-eighty.wav', 'arrayBuffer')]);
   chain.setEspeak(async () => ({ phonemize: async t => t })); await tok.loadTokenizer(json);
   const lex = plx.parsePlx2(new Uint8Array(words), { wasmBytes: new Uint8Array(nn) }); mis.useFullLexicon(lex, { get: () => undefined, has: () => false, raw: () => undefined });
   const e = await pdn.createEngine(new Uint8Array(model), { wasm: new Uint8Array(wasm), relaxed: fast, warmup: true });
-  return { sounds: mis.g2p, say: (ps, speed) => e.synth(tok.tokenize(ps), speed) };
+  // ONEEE HUNDRED AND EIIIGHTYYY: een keer met zorg gemaakt van dezelfde stem, dus overal precies gelijk
+  const max = Float32Array.from(new Int16Array(big.slice(44)), x => x / 32768);
+  return { max, sounds: mis.g2p, say: (ps, speed) => e.synth(tok.tokenize(ps), speed) };
 })().catch(e => { engine = null; throw e; });
 // Tekst naar klanken; namen apart, zodat een Nederlandse naam niet op zijn Engels gaat
 export async function sounds(v, text, names = []) {
@@ -33,35 +35,29 @@ export function tidy(y) {
 }
 // Toon omhoog en met meer verschil tussen hoog en laag
 const lift = (y, up, wide) => sing(y, { tone: h => 150 * up * (h / 150) ** wide });
-// ONEEE HUNDRED AND EEEIGHTYYYY: per woord gemaakt, klinkers uitgerekt, toon omhoog en op het eind pas weer omlaag
-let max = null;
-export function maximum(v) {
-  if (max) return max; const say = (ps, speed) => tidy(v.say(ps, speed)), ease = t => t * t * (3 - 2 * t), wob = s => 1 + .014 * Math.sin(s * 2 * Math.PI * 5.4) * Math.min(1, s * 1.5);
-  const one = sing(say('wˈʌn!', .45), { long: p => p > .2 && p < .8 ? 1.5 : 1, even: .4, tone: (h, p, s) => (168 + 44 * ease(p)) * wob(s) });
-  const hundred = sing(say('hˈʌndɹəd ænd!', .8), { long: p => p > .15 && p < .4 ? 1.7 : 1, even: .3, tone: (h, p) => 196 - 14 * p });
-  const eighty = sing(say('ˈATi!', .4), { long: p => p > .04 && p < .4 ? 3.4 : p > .56 && p < .9 ? 3 : 1, even: .7, tone: (h, p, s) => (p < .5 ? 188 + 44 * ease(p * 2) : 236 - 46 * ease(Math.max(0, p - .72) / .28)) * wob(s) });
-  return max = tidy(force(glue([one, hundred, eighty].map(tidy)), 1.1));
-}
 export async function render(text, names) {
   const v = await load(), parts = [];
   for (const s of text.split(/(?<=[.!?])\s+/)) {
-    if (/^one hundred and eighty!$/i.test(s)) { parts.push(maximum(v)); continue; }
+    if (/^one hundred and eighty!$/i.test(s)) { parts.push(tidy(v.max)); continue; }
     // Een score of winst roept hij, wat je nog nodig hebt zegt hij rustiger
     const call = !s.includes(',') || s.endsWith('!'), y = tidy(v.say(await sounds(v, call ? s.replace(/\.$/, '!') : s, names), 1));
     parts.push(tidy(call ? force(lift(y, 1.12, 1.3), .75) : force(y, .4)));
   }
-  const gap = Math.round(GAP * RATE), out = new Float32Array(parts.reduce((n, p) => n + p.length + gap, 0)); let o = 0; for (const p of parts) { out.set(p, o); o += p.length + gap; } return out;
+  const gap = Math.round(GAP * RATE), out = new Float32Array(parts.reduce((n, p) => n + p.length + gap, 0)); let o = 0; for (const p of parts) { out.set(p, o); o += p.length + gap; }
+  return tidy(hall(out));
 }
 // Moet uit een tik van de speler komen; anders geeft de browser geen geluid. Bij een computer blijft de speaker het hele potje open.
 export function wake(keep) {
   try {
-    if (!ctx) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return; ctx = new A(); }
+    if (!ctx) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return; ctx = new A(); master = ctx.createGain(); master.gain.value = loud; master.connect(ctx.destination); }
     if (keep && !tone) { tone = ctx.createOscillator(); const g = ctx.createGain(); tone.frequency.value = 15; g.gain.setValueAtTime(0, ctx.currentTime); g.gain.linearRampToValueAtTime(.0006, ctx.currentTime + .5); tone.connect(g).connect(ctx.destination); tone.start(); }
     clearTimeout(resting); if (ctx.state !== 'running') ctx.resume().catch(() => {}); if (!cur && !keep) rest();
   } catch { /* geen geluid mogelijk */ }
 }
 // Speaker pas loslaten als het al even helemaal stil is
 export function rest(ms = 2500) { clearTimeout(resting); resting = setTimeout(() => { if (!cur) ctx?.suspend().catch(() => {}); }, ms); }
+// Volume van alleen Tops, 0 tot 100. Je oor hoort niet recht evenredig, vandaar het kwadraat.
+export function volume(v) { loud = (v / 100) ** 2; if (master) master.gain.setTargetAtTime(loud, ctx.currentTime, .03); }
 // Zegt een zin en wacht tot hij klaar is
 export async function talk(text, names, keep) {
   const me = cur = { stop: null, off: false }; let y; try { y = await render(text, names); } finally { if (!y && cur === me) cur = null; }
@@ -69,7 +65,7 @@ export async function talk(text, names, keep) {
   wake(keep); if (!ctx) { cur = null; return; }
   const live = await Promise.race([ctx.resume().then(() => true, () => false), new Promise(r => setTimeout(r, 1500, false))]);
   if (!live || me.off) { if (cur === me) cur = null; return; }
-  const b = ctx.createBuffer(1, y.length, RATE), n = ctx.createBufferSource(), g = ctx.createGain(); b.copyToChannel(y, 0); n.buffer = b; n.playbackRate.value = LOW; n.connect(g).connect(ctx.destination);
+  const b = ctx.createBuffer(1, y.length, RATE), n = ctx.createBufferSource(), g = ctx.createGain(); b.copyToChannel(y, 0); n.buffer = b; n.playbackRate.value = LOW; n.connect(g).connect(master);
   await new Promise(done => {
     const t = setTimeout(done, (y.length / RATE / LOW + LEAD) * 1000 + 1500); n.onended = () => { clearTimeout(t); done(); };
     me.stop = () => { g.gain.setValueAtTime(1, ctx.currentTime); g.gain.linearRampToValueAtTime(0, ctx.currentTime + .08); n.stop(ctx.currentTime + .1); }; // afkappen ook zacht

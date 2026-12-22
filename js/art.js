@@ -7,6 +7,8 @@ export function sector(r0, r1, a0, a1) {
 }
 const d = Math.PI / 180;
 // Logo: ring en bull, doorgesneden onder 18 graden (een bordvak) en verschoven, zoals de snede in de cijfers.
+// Draaiende plaat bij de winmuziek: eigen tekening, met de titel op het label
+export const vinyl = () => `<svg class="vinyl" viewBox="0 0 200 200" aria-hidden="true"><circle class="wax" cx="100" cy="100" r="99"/><path class="shine" d="M100 100 68 7A99 99 0 0 1 104 1ZM100 100 132 193A99 99 0 0 1 96 199Z"/><g class="turn">${[90, 80, 70, 60, 51].map((r, i) => `<circle class="groove" cx="100" cy="100" r="${r}" pathLength="100" stroke-dasharray="${88 - i * 5} ${12 + i * 5}" stroke-dashoffset="${i * 23}"/>`).join('')}<circle class="disc" cx="100" cy="100" r="43"/><text x="100" y="82">CHASE</text><text x="100" y="131">THE SUN</text><circle class="hole" cx="100" cy="100" r="5"/></g></svg>`;
 export const mark = (c = 'var(--sky)') => `<svg viewBox="-32 -32 64 64" aria-hidden="true"><g fill="${c}" transform="rotate(-18)"><path transform="translate(2.6)" d="M-29.95-1.7A30 30 0 0 1 29.95-1.7H18.92A19 19 0 0 0-18.92-1.7ZM-8.84-1.7A9 9 0 0 1 8.84-1.7Z"/><path transform="translate(-2.6) rotate(180)" d="M-29.95-1.7A30 30 0 0 1 29.95-1.7H18.92A19 19 0 0 0-18.92-1.7ZM-8.84-1.7A9 9 0 0 1 8.84-1.7Z"/></g></svg>`;
 // Drie keuzes op het startscherm: een kleur, een lijndikte, zo min mogelijk vormen
 const pic = s => `<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">${s}</svg>`;

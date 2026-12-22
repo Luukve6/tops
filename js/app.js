@@ -5,20 +5,20 @@ import { newGame, derive, addDart, setDart, endVisit, undo, routeText, route, ad
 import { throwDart, rank, oldLevel, LEVELS } from './bot.js';
 import { Camera, place } from './camera.js';
 import { RemoteCam, CamSender, unit, sized } from './remote.js';
-import { party, api } from './party.js';
+import { party, prepare } from './party.js';
 import { FOUND } from './vision.js';
 import * as voice from './voice.js';
 import { sayable } from './names.js';
 import { Demo } from './demo.js';
 import { Link, makeCode, cleanCode, readGame } from './net.js';
-import { mark, PIC, wall } from './art.js';
+import { mark, PIC, wall, vinyl } from './art.js';
 import { lastCall, legCall, legFresh } from './caller.js';
 import { T, lang, setLang, detect, flag, LANGS } from './i18n.js';
 
 const $ = (s, r = document) => r.querySelector(s), app = $('#app');
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('tops.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('tops.' + k, JSON.stringify(v)); } catch { /* privémodus */ } }, del(k) { try { localStorage.removeItem('tops.' + k); } catch { /* idem */ } } };
-const prefs = { name: '', bot: 4, start: 501, legs: 1, out: 'double', voice: true, party: true, talk: true, count: 'cam', ...store.get('prefs', {}) };
+const prefs = { name: '', bot: 4, start: 501, legs: 1, out: 'double', voice: true, vol: 100, airplay: false, party: true, talk: true, count: 'cam', ...store.get('prefs', {}) };
 const save = () => store.set('prefs', prefs);
 // Potjes op dit toestel, een dag lang. Het adres bevat welk potje open is, dus herladen brengt je terug.
 const games = {
@@ -33,6 +33,7 @@ const keepGame = (open = true) => { if (S?.id && S.g) games.put({ id: S.id, at: 
 const pin = () => { const h = '#' + (S.mode === 'online' ? S.code : 'p-' + S.id); if (location.hash !== h) history.replaceState(history.state, '', location.pathname + location.search + h); };
 const unpin = () => { if (location.hash) history.replaceState(history.state, '', location.pathname + location.search); };
 setLang(prefs.lang || detect()); // eigen keuze gaat voor; taal wordt nooit naar de ander gestuurd
+voice.volume(prefs.vol);
 const demoMode = new URLSearchParams(location.search).has('demo');
 
 /* ---------- Toestand ---------- */
@@ -71,22 +72,30 @@ const on = (sel, f, ev = 'click') => app.querySelectorAll(sel).forEach(e => e.ad
 const seg = (key, opts, num) => `<div class="seg ${num ? 'num' : ''}" role="group">${opts.map(([v, t]) => `<button type="button" data-seg="${key}" data-v="${v}" aria-pressed="${String(prefs[key]) === String(v)}">${t}</button>`).join('')}</div>`;
 // Aan/uit als schuifje; de hele regel is de knop
 const flip = (key, t, on = prefs[key]) => `<button type="button" class="flip" role="switch" data-flip="${key}" aria-checked="${!!on}"><span>${t}</span><i aria-hidden="true"></i></button>`;
+// Omroeper, volume van alleen Tops en winmuziek. AirPlay alleen waar de browser het laat kiezen (iPhone en iPad).
+const sound = () => flip('voice', T('Omroeper')) + `<label class="vol"><span>${T('Volume')}</span><input type="range" id="vol" min="0" max="100" step="5" value="${prefs.vol}"><output id="voln">${prefs.vol}</output></label>` + flip('party', T('Winmuziek'))
+  + (APPLE && navigator.audioSession ? flip('airplay', `${T('Mee met AirPlay')}<small>${T('Aan: muziek op dit toestel stopt dan.')}</small>`) : '');
 function wireFlip(box) {
   box.querySelectorAll('[data-flip]').forEach(b => b.addEventListener('click', () => {
     const k = b.dataset.flip, v = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', v);
     if (k === 'mic') { if (micTrack) micTrack.enabled = v; return; }
     prefs[k] = v; save(); if (k === 'voice') v ? say('Game on!') : hush();
+    if (k === 'airplay') { speaker(); if (prefs.voice) say('Game on!'); }
   }));
+  const r = box.querySelector('#vol'); if (!r) return;
+  r.addEventListener('input', () => { prefs.vol = +r.value; box.querySelector('#voln').textContent = r.value; voice.volume(prefs.vol); save(); });
+  r.addEventListener('change', () => { if (prefs.voice && !talkingNow()) say('Game on!'); }); // even horen hoe hard het nu is
 }
 function wireSeg() { wireFlip(app); on('[data-seg]', e => { const k = e.dataset.seg, v = e.dataset.v; prefs[k] = v === 'true' ? true : v === 'false' ? false : isNaN(v) ? v : +v; save(); app.querySelectorAll(`[data-seg=${k}]`).forEach(b => b.setAttribute('aria-pressed', b === e)); if (k === 'count') tip(); }); tip(); }
 // Uitleg onder de keuze, alleen waar die nodig is
 function tip() { const e = $('#tip'); if (!e) return; e.hidden = prefs.count !== 'phone'; e.textContent = T('Je telefoon filmt het bord. De stand zie je hier.'); }
 
 /* ---------- Geluid en scherm ---------- */
-// iPhone: 'ambient' klinkt naast Spotify in plaats van als muziekspeler. Keerzijde: met de beltoon uit is hij stil.
+// iPhone: 'ambient' klinkt naast Spotify in plaats van als muziekspeler. Keerzijde: met de beltoon uit is hij stil,
+// en hij gaat niet mee naar AirPlay. 'playback' doet dat allebei wel, maar zet andere muziek op het toestel stil. Meer keus geeft Safari niet.
 function speaker() {
   const a = navigator.audioSession; if (!a || micTrack) return; // bij praten met een vriend regelt de microfoon dit
-  try { if (a.type !== 'ambient') a.type = 'ambient'; } catch { /* niet ondersteund */ }
+  const t = prefs.airplay ? 'playback' : 'ambient'; try { if (a.type !== t) a.type = t; } catch { /* niet ondersteund */ }
 }
 speaker();
 const DESK = matchMedia('(hover: hover) and (pointer: fine)').matches; // computer: speaker open tijdens het hele potje
@@ -175,8 +184,7 @@ function setup(mode) {
     <div class="opt"><span>${T('Punten')}</span>${seg('start', [[301, 301], [501, 501], [701, 701]], 1)}</div>
     <div class="opt"><span>Legs</span>${seg('legs', [[1, 1], [2, 2], [3, 3], [5, 5]], 1)}</div>
     <div class="opt"><span>${T('Laatste pijl')}</span>${seg('out', [['double', T('Dubbel')], ['straight', T('Alles')]])}</div>
-    <div class="flips">${flip('voice', T('Omroeper'))}
-    ${flip('party', T('Winmuziek'))}
+    <div class="flips">${sound()}
     ${mode === 'online' ? flip('talk', T('Praten')) : ''}</div>
     </div><div class="end"><button class="btn go" id="go">${mode === 'online' ? T('Maak potje') : T('Start')}</button></div></div>`);
   wireSeg(); if (prefs.voice) voice.load().catch(() => {}); on('#back', home); on('#join', () => join(''));
@@ -524,7 +532,7 @@ function chips() {
 }
 function refresh(force) {
   if (screen !== 'play') return; callOut(); const g = S.g, s = derive(g); if (s.winner >= 0) return ended();
-  if (prefs.party && s.pl.some(p => p.rem <= 170)) api().catch(() => {}); // winmuziek klaarzetten
+  if (prefs.party && s.pl.some(p => p.rem <= 170)) prepare($('.tube', tunes())).catch(() => {}); // winmuziek klaarzetten
   const me = mine(s), hint = r => { const t = routeText(r, s.left || 3, g.out); return t ? t.join('  ') : ''; };
   $('#tv').innerHTML = `<div class="head"><span>${g.legs > 1 ? T('Leg {1}, tot {0}', g.legs, s.leg) : g.start}</span><span>Legs</span><span>${T('Nog')}</span></div>` + g.players.map((p, i) => {
     const q = s.pl[i], now = i === s.turn, avg = T('Gemiddeld {0}', q.avg.toFixed(1));
@@ -593,7 +601,7 @@ function finishVisit() {
 }
 // De computer gooit in het tempo van een echte speler: eerst praat de omroeper uit, dan loopt hij naar de lijn,
 // mikt, en haalt na drie pijlen de pijlen uit het bord. Zonder omroeper blijven de pauzes even lang.
-const PACE = { walk: 3200, breath: 1500, aim: 1700, look: 2200 };
+const PACE = { walk: 1900, breath: 700, aim: 1100, look: 1400 };
 const talkingNow = () => prefs.voice && !!(talking || waiting.length);
 let botBusy = false;
 function botTurn() {
@@ -635,7 +643,7 @@ function fixDart(i) {
 }
 function menu() {
   sheet(T('Menu'), (b, close) => {
-    const f = document.createElement('div'); f.className = 'flips'; f.innerHTML = flip('voice', T('Omroeper')) + flip('party', T('Winmuziek')) + (micTrack ? flip('mic', T('Microfoon'), micTrack.enabled) : ''); b.append(f); wireFlip(f);
+    const f = document.createElement('div'); f.className = 'flips'; f.innerHTML = sound() + (micTrack ? flip('mic', T('Microfoon'), micTrack.enabled) : ''); b.append(f); wireFlip(f);
     const add = (t, f) => { const x = document.createElement('button'); x.className = 'btn'; x.textContent = t; x.onclick = () => { close(); f(); }; b.append(x); };
     if (!S.hand) add(T('Zelf tellen'), () => { noBoard(); cam.stop(); sendStream(); sendView(); play(); });
     if (cam?.stream && !cam.demo) add(T('Andere camera'), async () => { await cam.other(); try { await cam.open(); sendStream(); align(play, true); } catch { cameraScreen(play); } });
@@ -645,15 +653,28 @@ function menu() {
 }
 
 /* ---------- Uitslag ---------- */
+// Balk met winmuziek, onder het scherm. Staat los van de schermen, zodat de speler klaar kan staan voor er iemand wint.
+let bar = null;
+function tunes() {
+  if (!bar) { bar = document.createElement('div'); bar.className = 'party'; bar.inert = true; bar.setAttribute('role', 'group'); app.after(bar);
+    bar.innerHTML = `${vinyl()}<div class="tube"></div><div class="song">${vinyl()}<p><b>Chase the Sun</b><small>The Darts Anthem</small></p><button class="icon go" id="tune"></button><button class="icon" id="fold">${ICON.up}</button><button class="icon" id="hush">${ICON.shut}</button></div>`;
+    const fold = $('#fold'), grow = big => { bar.classList.toggle('big', big); fold.setAttribute('aria-expanded', big); fold.setAttribute('aria-label', big ? T('Video kleiner') : T('Video groter')); };
+    fold.onclick = () => grow(!bar.classList.contains('big')); bar.grow = grow; $('#hush').onclick = () => { stopTimers(); stopParty?.(); stopParty = null; };
+  }
+  return bar;
+}
+function celebrate() {
+  tunes(); bar.grow(false); bar.inert = false; bar.classList.add('on'); bar.setAttribute('aria-label', T('Winmuziek')); $('#hush').setAttribute('aria-label', T('Muziek stoppen'));
+  const stop = party($('.tube'), $('#tune'), { play: [ICON.play, T('Speel Chase the Sun')], pause: [ICON.pause, T('Pauze')] }, talkingNow, () => prefs.vol);
+  stopParty = () => { stop(); bar.classList.remove('on', 'big'); bar.inert = true; };
+}
 function ended() {
   if (screen === 'end') return; callOut(); S.leg = 0; stopTimers(); const g = S.g, s = derive(g), w = s.winner, music = prefs.party && !S.back; S.placed = true; S.back = false; keepGame(); pin();
   const row = (t, f) => `<tr><td>${t}</td>${s.pl.map(p => `<td>${f(p)}</td>`).join('')}</tr>`;
   show('end', `<div class="page"><div class="brand">${mark()}<span>Tops</span></div><div class="result">${s.pl[0].legs}-${s.pl[1].legs}</div><h1>${esc(w === S.me && S.mode !== 'local' ? T('Jij wint') : T('{0} wint', who(w)))}</h1>
     <table class="stats wide"><thead><tr><th><span class="sr">${T('Onderdeel')}</span></th>${g.players.map((p, i) => `<th>${esc(who(i))}</th>`).join('')}</tr></thead><tbody>${row(T('Gemiddelde'), p => p.avg.toFixed(1))}${row(T('Beste beurt'), p => p.best)}${row(T('Beste uitgooi'), p => p.finish || '0')}${row('180', p => p.max)}${row(T('Pijlen'), p => p.darts)}</tbody></table>
-    <div class="end">${S.mode === 'online' && S.me === 1 ? `<p class="note">${T('Wacht op je vriend')}</p>` : `<button class="btn go" id="again">${T('Nog een keer')}</button>`}<button class="btn" id="home">${T('Stoppen')}</button></div></div>${music ? `<div class="party" role="group" aria-label="${T('Winmuziek')}"><div class="tube"><div></div></div><div class="song"><p><b>Chase the Sun</b><small>The Darts Anthem</small></p><button class="icon go" id="tune"></button><button class="icon" id="fold" aria-expanded="false" aria-label="${T('Video groter')}">${ICON.up}</button><button class="icon" id="hush" aria-label="${T('Muziek stoppen')}">${ICON.shut}</button></div></div>` : ''}`);
-  if (music) stopParty = party($('.tube'), $('#tune'), { play: [ICON.play, T('Speel Chase the Sun')], pause: [ICON.pause, T('Pauze')] }, talkingNow);
-  on('#fold', e => { const big = $('.party').classList.toggle('big'); e.setAttribute('aria-expanded', big); e.setAttribute('aria-label', big ? T('Video kleiner') : T('Video groter')); });
-  on('#hush', () => { stopTimers(); stopParty?.(); stopParty = null; $('.party').remove(); });
+    <div class="end">${S.mode === 'online' && S.me === 1 ? `<p class="note">${T('Wacht op je vriend')}</p>` : `<button class="btn go" id="again">${T('Nog een keer')}</button>`}<button class="btn" id="home">${T('Stoppen')}</button></div></div>`);
+  if (music) celebrate();
   on('#home', home); on('#again', () => { S.g = { ...newGame({ ...g }), first: g.first ? 0 : 1, rev: g.rev + 1 }; push(); play(); });
 }
 function leave() {
