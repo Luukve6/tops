@@ -16,13 +16,19 @@ export class Camera {
     if (demo) this.stream = demo.stream;
     else {
       if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('geen camera'), { name: 'NoSupport' });
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: this.facing }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 24, max: 30 } } });
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { ...(this.device ? { deviceId: { exact: this.device } } : { facingMode: { ideal: this.facing } }), width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 24, max: 30 } } });
       this.stream.getVideoTracks()[0].addEventListener('ended', () => { if (this.stream) this.on({ type: 'lost' }); });
     }
     this.video.srcObject = this.stream; await this.video.play().catch(() => {});
     for (let i = 0; i < 60 && !this.video.videoWidth; i++) await new Promise(r => setTimeout(r, 50));
     this.size = [this.video.videoWidth, this.video.videoHeight];
     this.timer = setInterval(() => this.tick(), 90);
+  }
+  // Volgende camera: op een computer kunnen meerdere webcams of een iPhone zijn aangesloten
+  async other() {
+    const all = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.deviceId), now = this.stream?.getVideoTracks()[0]?.getSettings().deviceId;
+    if (all.length > 1) this.device = all[(all.findIndex(d => d.deviceId === now) + 1) % all.length].deviceId;
+    else { this.device = null; this.facing = this.facing === 'environment' ? 'user' : 'environment'; }
   }
   stop() {
     clearInterval(this.timer); const s = this.stream; this.stream = null; this.H = null; this.tracker.H = null;

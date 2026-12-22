@@ -56,6 +56,8 @@ input[type=range] { width: 100%; height: 36px; accent-color: var(--sky); backgro
 .qr { background: var(--bone); padding: 10px; width: min(150px, 24dvh); border-radius: var(--r); } .qr svg { display: block; width: 100%; height: auto; }
 .note { padding: 9px 12px; background: var(--panel); border-radius: var(--r); font-size: 14px; } .note.bad { background: var(--warn); color: var(--ink); font-weight: 550; }
 
+.side, .opts { display: grid; gap: 13px; } .side:empty { display: none; }
+
 /* Camera instellen */
 .setup { position: fixed; inset: 0 0 auto; height: 100vh; height: 100dvh; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
 .stage { position: relative; overflow: hidden; background: var(--ink); touch-action: none; }
@@ -69,7 +71,7 @@ input[type=range] { width: 100%; height: 36px; accent-color: var(--sky); backgro
 
 /* Wedstrijd */
 .match { position: fixed; inset: 0 0 auto; height: 100vh; height: 100dvh; display: grid; grid-template-rows: 52fr 48fr; }
-.top { position: relative; min-height: 0; } .top .stage { position: absolute; inset: 0; }
+.top { position: relative; min-height: 0; overflow: clip; } .top .stage { position: absolute; inset: 0; }
 .bar { position: absolute; z-index: 3; top: calc(var(--st) + 6px); left: 8px; right: 8px; display: flex; gap: 6px; pointer-events: none; }
 .bar > * { pointer-events: auto; } .chip { margin-right: auto; min-width: 0; min-height: 36px; display: inline-flex; align-items: center; padding: 0 11px; background: var(--shade); border-radius: var(--r); font-weight: 600; font-size: 14px; }
 .chip.wait { color: var(--mute); } .chip.set { color: var(--ice); }
@@ -130,4 +132,33 @@ input[type=range] { width: 100%; height: 36px; accent-color: var(--sky); backgro
   .match { grid-template-rows: none; grid-template-columns: 1fr 1fr; } .match.hand { grid-template-rows: auto minmax(0, 1fr); } .hand .bar { grid-column: 1 / -1; max-width: none; } .low { padding-top: calc(var(--st) + 10px); max-width: none; }
   .setup { grid-template-rows: none; grid-template-columns: 1.2fr 1fr; } .tray { align-content: center; } .row .rem { font-size: min(9vw, 22vh); } .beds { max-width: 340px; }
 }
+/* Breed scherm: laptop, computer, tablet liggend */
+@media (min-width: 900px) and (min-height: 601px) {
+  :root { --pad: 32px; }
+  html, body { font-size: 17px; }
+  .page { max-width: 560px; justify-content: center; } .page .end { margin-top: 12px; }
+  .page:has(> .wide) { max-width: 1120px; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); grid-template-rows: repeat(5, auto) minmax(0, 1fr); align-content: center; column-gap: clamp(48px, 7vw, 96px); row-gap: 0; }
+  .page:has(> .wide) > * { grid-column: 1; margin: 0 0 20px; } .page > .wide.wide { grid-column: 2; grid-row: 1 / -1; align-self: center; margin: 0; }
+  .page:has(> .wide) { min-height: 0; padding-block: 48px; } #app:has(> .page > .wide) { display: grid; align-items: center; }
+  .brand { font-size: 40px; } .brand svg { width: 44px; height: 44px; }
+  h1 { font-size: clamp(38px, 4.4vw, 60px); } .hd h1 { font-size: clamp(30px, 3.2vw, 42px); } .lead { font-size: 18px; }
+  .btn { min-height: 52px; font-size: 17px; } input[type=text] { min-height: 52px; font-size: 18px; }
+  .modes { border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; } .pick { grid-template-columns: 56px minmax(0, 1fr); gap: 24px; padding: 32px; } .pick:last-child { border-bottom: 0; } .pick svg { width: 56px; height: 56px; } .pick b { font-size: 30px; } .pick small { font-size: 17px; } .pick:focus-visible { outline-offset: -4px; }
+  .opts { gap: 20px; } .opt { grid-template-columns: 116px minmax(0, 1fr); } .opt > span, .field > span { font-size: 16px; } .seg button { min-height: 54px; font-size: 17px; } .seg.num button { font-size: 24px; } .level output { font-size: 76px; }
+  .codebox { font-size: 76px; } .qr.wide { width: min(340px, 50dvh); padding: 20px; } .scheme { max-height: 420px; }
+  .stats { font-size: 18px; } .stats td { font-size: 28px; padding: 14px 0; } .stats td:first-child { font-size: 18px; } .result { font-size: 150px; }
+
+  .match { grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 0 8px; }
+  .beds { max-width: 600px; bottom: 16px; width: calc(100% - 32px); } .beds .fill { display: none; } .bar { top: 16px; left: 16px; right: 16px; gap: 8px; } .chip { min-height: 44px; font-size: 17px; padding: 0 16px; } .icon { width: 48px; height: 44px; }
+  .low { max-width: none; padding: 16px 16px 16px 8px; gap: 12px; } .board .head { line-height: 40px; font-size: 16px; } .board .head, .row { grid-template-columns: minmax(0, 1fr) 60px 48%; }
+  .row .who { padding: 0 20px; } .head span { padding: 0 20px; } .who b { font-size: clamp(22px, 2.2vw, 34px); } .who small { font-size: clamp(16px, 1.4vw, 21px); margin-top: 6px; } .row .legs { font-size: 32px; } .row .rem { padding-right: 20px; font-size: clamp(80px, min(10.4vw, 24dvh), 190px); }
+  .acts .btn { min-height: 60px; } .call b { font-size: clamp(120px, 22dvh, 220px); } .call.bust b, .call.win b { font-size: clamp(64px, 12dvh, 110px); }
+  .top .dartboard { inset: 72px 0 0; height: calc(100% - 72px - min(150px, 13vw)); }
+  .match.hand { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: auto minmax(0, 1fr); padding-top: 16px; } .hand .bar { grid-column: 1 / -1; max-width: none; padding: 0 16px; } .hand .low { padding: 16px 8px 16px 16px; } .hand .rem { font-size: clamp(90px, min(14vw, 27dvh), 230px); }
+  .calc { inset: 16px 16px 16px 8px; max-width: none; gap: 12px; } .entry { grid-template-columns: 130px minmax(0, 1fr); } .entry output { font-size: clamp(64px, 11dvh, 110px); } .keys { gap: 8px; } .keys button { font-size: clamp(28px, 4.6dvh, 44px); }
+
+  .setup { grid-template-rows: none; grid-template-columns: minmax(0, 1fr) 400px; } .tray { align-content: center; padding: 32px; gap: 14px; } .tray h2 { font-size: 34px; } .setup .pair { grid-template-columns: 1fr; }
+  .sheet { place-items: center; } .sheet .in { width: 480px; border-radius: var(--r); height: min(560px, 90dvh); } .sheet .in.menu { height: auto; padding-top: 24px; }
+}
+@media (hover: hover) { .keys button:hover, .pad button:not([aria-pressed=true]):hover { background: var(--raise); } .keys .ok:hover { background: var(--sky-deep); } .bed:hover path { stroke: var(--sky); } }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }

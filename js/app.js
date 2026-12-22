@@ -61,7 +61,7 @@ function home() {
     <h1>Gooi. Je camera telt.</h1>
     <label class="field"><span>Jouw naam op het bord</span><input type="text" id="name" maxlength="14" autocomplete="nickname" placeholder="Naam" value="${esc(prefs.name)}"></label>
     ${resume ? '<button class="btn go" id="resume">Verder met je wedstrijd</button>' : ''}
-    <div class="modes">
+    <div class="modes wide">
       <button class="pick" data-mode="online">${PIC.online}<span><b>Online</b><small>Ieder op zijn eigen bord, met live beeld</small></span></button>
       <button class="pick" data-mode="bot">${PIC.bot}<span><b>Computer</b><small>Tien niveaus, van beginner tot prof</small></span></button>
       <button class="pick" data-mode="local">${PIC.local}<span><b>Samen</b><small>Om de beurt op hetzelfde bord</small></span></button>
@@ -73,17 +73,18 @@ function home() {
 const myName = () => prefs.name || 'Speler 1';
 
 function setup(mode) {
-  show('setup', `<div class="page">${head(`${{ online: 'Online spelen', bot: 'Tegen de computer', local: 'Samen op één bord' }[mode]}`)}
+  show('setup', `<div class="page">${head(`${{ online: 'Online spelen', bot: 'Tegen de computer', local: 'Samen op één bord' }[mode]}`)}<div class="side">
     ${mode === 'bot' ? `<div class="level"><output id="avg"></output><p>gemiddeld per beurt gooit de computer</p><input type="range" id="lvl" min="0" max="9" value="${prefs.level}" aria-label="Niveau van de computer"></div>` : ''}
     ${mode === 'local' ? '<label class="field"><span>Naam van speler 2</span><input type="text" id="p2" maxlength="14" placeholder="Speler 2"></label>' : ''}
     ${mode === 'online' ? '<button class="btn" id="join">Ik heb een code gekregen</button>' : ''}
+    </div><div class="opts wide">
     <div class="opt"><span>Tellen</span>${seg('count', [['cam', 'Camera'], ['hand', 'Zelf']])}</div>
     <div class="opt"><span>Vanaf</span>${seg('start', [[301, 301], [501, 501], [701, 701]], 1)}</div>
     <div class="opt"><span>Legs winnen</span>${seg('legs', [[1, 1], [2, 2], [3, 3], [5, 5]], 1)}</div>
     <div class="opt"><span>Uitgooien</span>${seg('out', [['double', 'Dubbel'], ['straight', 'Alles mag']])}</div>
     <div class="opt"><span>Omroeper</span>${seg('voice', [[true, 'Aan'], [false, 'Uit']])}</div>
     ${mode === 'online' ? `<div class="opt"><span>Praten</span>${seg('talk', [[true, 'Aan'], [false, 'Uit']])}</div>` : ''}
-    <div class="end"><button class="btn go" id="go">${mode === 'online' ? 'Maak wedstrijd' : 'Start'}</button></div></div>`);
+    </div><div class="end"><button class="btn go" id="go">${mode === 'online' ? 'Maak wedstrijd' : 'Start'}</button></div></div>`);
   wireSeg(); on('#back', home); on('#join', () => join(''));
   if (mode === 'bot') { const f = () => { prefs.level = +$('#lvl').value; $('#avg').textContent = LEVELS[prefs.level].avg; save(); }; $('#lvl').addEventListener('input', f); f(); }
   on('#go', () => {
@@ -130,7 +131,7 @@ function hostGame(base) {
   const code = makeCode(); S = { mode: 'online', me: 0, code, g: newGame({ ...base, players: [{ name: myName() }, { name: 'Vriend' }] }) }; openLink(code, true);
   const url = inviteUrl(code), q = qrcode(0, 'M'); q.addData(url); q.make();
   show('lobby', `<div class="page">${head(`Nodig je vriend uit`)}<p class="lead">Stuur de link. Openen is genoeg, er is geen account nodig.</p>
-    <div class="codebox" aria-label="Code ${code.split('').join(' ')}">${code}</div><div class="qr">${q.createSvgTag({ cellSize: 4, margin: 0, scalable: true })}</div>
+    <div class="codebox" aria-label="Code ${code.split('').join(' ')}">${code}</div><div class="qr wide">${q.createSvgTag({ cellSize: 4, margin: 0, scalable: true })}</div>
     <div class="end"><p class="note" id="msg" role="status"></p><button class="btn go" id="share">Deel de link</button><button class="btn" id="next">Ga vast naar het bord</button></div></div>`);
   lobbyText(); on('#back', home); on('#next', begin);
   on('#share', async e => { try { if (navigator.share) await navigator.share({ title: 'Tops darts', text: `Darten? Code ${code}`, url }); else { await navigator.clipboard.writeText(url); e.textContent = 'Link gekopieerd'; } } catch { /* geannuleerd */ } });
@@ -184,9 +185,9 @@ const OK = 1.15; // minimale zekerheid van de bordherkenning
 function cameraScreen(done) {
   const back = () => { stopTimers(); if (S?.g && derive(S.g).winner < 0 && (S.g.rev || S.mode === 'online') && S.met !== false) return play(); home(); };
   if (cam?.stream) return align(done, true);
-  show('camask', `<div class="page">${head(`Zet je telefoon bij het bord`)}
+  show('camask', `<div class="page">${head(`Zet je camera bij het bord`)}
     <p class="lead">Schuin onder of naast het bord, op 60 tot 120 cm. Zo ziet de camera waar de punt zit. Gebruik een standaard en zorg voor goed licht.</p>
-    <svg class="scheme" viewBox="0 0 320 150" aria-hidden="true"><path d="M20 10v130" stroke="var(--line)" stroke-width="4"/><path d="M26 28v72" stroke="var(--sky)" stroke-width="12"/><path d="M34 32 176 116M34 96 176 116" stroke="var(--ice)" stroke-width="2"/><path d="m172 100 14 28" stroke="var(--bone)" stroke-width="10"/><path d="M180 122v20" stroke="var(--line)" stroke-width="4"/><circle cx="288" cy="46" r="10" fill="var(--bone)"/><path d="M288 60v44l-10 36m10-36 10 36m-10-72-26-4" stroke="var(--bone)" stroke-width="7" fill="none"/></svg>
+    <svg class="scheme wide" viewBox="0 0 320 150" aria-hidden="true"><path d="M20 10v130" stroke="var(--line)" stroke-width="4"/><path d="M26 28v72" stroke="var(--sky)" stroke-width="12"/><path d="M34 32 176 116M34 96 176 116" stroke="var(--ice)" stroke-width="2"/><path d="m172 100 14 28" stroke="var(--bone)" stroke-width="10"/><path d="M180 122v20" stroke="var(--line)" stroke-width="4"/><circle cx="288" cy="46" r="10" fill="var(--bone)"/><path d="M288 60v44l-10 36m10-36 10 36m-10-72-26-4" stroke="var(--bone)" stroke-width="7" fill="none"/></svg>
     <div class="end"><p class="note bad" id="msg" role="alert" hidden></p><button class="btn go" id="open">Zet camera aan</button><button class="btn" id="hand">Zelf invoeren</button><button class="btn bare" id="demo">Geen bord hier? Speel op een demobord</button></div></div>`);
   on('#back', back); on('#hand', () => done());
   const open = async d => {
@@ -239,19 +240,25 @@ function align(done, auto = false) {
 
 /* ---------- Wedstrijd ---------- */
 const mine = s => S.mode === 'local' || s.turn === S.me;
-const BED = [0, 1, 2].map(i => { const d = Math.PI / 180, a = (i - 1) * 15.6 * d; return { a, d: arc(468, 520, a - 7.8 * d * (i === 0 ? 1.5 : 1), a + 7.8 * d * (i === 2 ? 1.5 : 1)), x: 195 + Math.sin(a) * 494, y: -438 + Math.cos(a) * 494 }; });
+const WIDE = matchMedia('(min-width: 900px) and (min-height: 601px)');
+WIDE.addEventListener('change', () => { if (screen === 'play' && !$('.sheet')) play(); });
+// Op smal scherm lopen de buitenste vakken door tot buiten beeld
+const beds = (e = WIDE.matches ? 1 : 1.5) => [0, 1, 2].map(i => { const d = Math.PI / 180, a = (i - 1) * 15.6 * d; return { a, d: arc(468, 520, a - 7.8 * d * (i === 0 ? e : 1), a + 7.8 * d * (i === 2 ? e : 1)), x: 195 + Math.sin(a) * 494, y: -438 + Math.cos(a) * 494 }; });
 function arc(r0, r1, a, b) { const p = (r, t) => `${(195 + Math.sin(t) * r).toFixed(1)} ${(-438 + Math.cos(t) * r).toFixed(1)}`; return `M${p(r1, a)}A${r1} ${r1} 0 0 0 ${p(r1, b)}L${p(r0, b)}A${r0} ${r0} 0 0 1 ${p(r0, a)}Z`; }
 
 function play() {
   stopTimers(); if (!S?.g) return home(); if (derive(S.g).winner >= 0) return ended();
   if (cam) cam.paused = false; keepAwake(); botHoles = []; winSeen = -1;
-  const hand = S.hand = !useCam(), bar = `<div class="bar">${BACK}<span class="chip" id="chip" role="status"></span><button class="icon" id="camb" aria-label="${hand ? 'Camera gebruiken' : 'Bord opnieuw uitlijnen'}">${ICON.cam}</button><button class="icon" id="menu" aria-label="Menu">${ICON.menu}</button></div>`;
+  const hand = S.hand = !useCam();
+  // Overgestapt op zelf invoeren: volle beurt telt, halve beurt voer je opnieuw als totaal in
+  if (hand && S.g.cur.length && mine(derive(S.g))) { if (derive(S.g).cur.full) endVisit(S.g); else { S.g.cur = []; S.g.rev++; } doubt = {}; push(); if (derive(S.g).winner >= 0) return ended(); }
+  const bar = `<div class="bar">${BACK}<span class="chip" id="chip" role="status"></span><button class="icon" id="camb" aria-label="${hand ? 'Camera gebruiken' : 'Bord opnieuw uitlijnen'}">${ICON.cam}</button><button class="icon" id="menu" aria-label="Menu">${ICON.menu}</button></div>`;
   if (hand) show('play', `<div class="match hand">${bar}<section class="low"><div class="board" id="tv"></div></section><section class="desk"><div id="stage"></div><div id="call"></div></section></div>`);
   else {
     show('play', `<div class="match"><section class="top"><div id="stage"></div>${bar}<div id="call"></div><svg class="beds" viewBox="0 0 390 84" role="group" aria-label="Pijlen van deze beurt"><path class="fill" id="under"/></svg></section>
     <section class="low"><div class="board" id="tv"></div><div class="acts"><button class="btn" id="undo">Herstel</button><button class="btn" id="miss">Mis</button><button class="btn go" id="next">Volgende</button></div></section></div>`);
     $('#under').setAttribute('d', `M-300 88L-300 36L${(195 - 520 * Math.sin(.44)).toFixed(1)} ${(-438 + 520 * Math.cos(.44)).toFixed(1)}A520 520 0 0 0 ${(195 + 520 * Math.sin(.44)).toFixed(1)} ${(-438 + 520 * Math.cos(.44)).toFixed(1)}L690 36V88Z`);
-    $('.beds').insertAdjacentHTML('beforeend', BED.map((b, i) => `<g class="bed" data-i="${i}" role="button" tabindex="0"><path d="${b.d}"/><text transform="translate(${b.x.toFixed(1)} ${b.y.toFixed(1)}) rotate(${(-b.a * 57.3).toFixed(1)})">${i + 1}</text></g>`).join(''));
+    $('.beds').insertAdjacentHTML('beforeend', beds().map((b, i) => `<g class="bed" data-i="${i}" role="button" tabindex="0"><path d="${b.d}"/><text transform="translate(${b.x.toFixed(1)} ${b.y.toFixed(1)}) rotate(${(-b.a * 57.3).toFixed(1)})">${i + 1}</text></g>`).join(''));
   }
   on('.bed', e => fixDart(+e.dataset.i)); on('.bed', (e, k) => { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); fixDart(+e.dataset.i); } }, 'keydown');
   on('#undo', takeBack); on('#back', home);
@@ -277,7 +284,7 @@ function stage(force) {
   fit();
 }
 let rvEl; function rv() { rvEl ||= Object.assign(document.createElement('video'), { playsInline: true, autoplay: true }); rvEl.setAttribute('playsinline', ''); if (rvEl.srcObject !== remote) { rvEl.srcObject = remote; rvEl.onresize = rvEl.onloadedmetadata = fit; } return rvEl; }
-function fit() { const st = $('#stage .stage'), v = st && $('video', st); if (v) st._p = place(v, st, v === rvEl ? remoteView : cam?.view(), S.hand ? 0 : Math.min(st.clientWidth, 560) * .15, S.hand ? 0 : 44); }
+function fit() { const st = $('#stage .stage'), v = st && $('video', st); if (v) st._p = place(v, st, v === rvEl ? remoteView : cam?.view(), S.hand ? 0 : ($('.beds')?.getBoundingClientRect().height || 0) * .64, S.hand ? 0 : 44); }
 window.addEventListener('resize', () => { if (screen === 'play') fit(); });
 
 function chips() {
@@ -323,6 +330,8 @@ function calc() {
   e.addEventListener('click', x => { const b = x.target.closest('[data-k]'); if (b) press(b.dataset.k); }); e.press = press; return e;
 }
 document.addEventListener('keydown', e => { const c = $('.calc'); if (!c || $('.sheet') || e.metaKey || e.ctrlKey) return; const k = /^\d$/.test(e.key) ? e.key : { Backspace: 'del', Enter: 'ok' }[e.key]; if (k) { e.preventDefault(); c.press(k); } });
+// Toetsenbord bij camera: Enter = volgende, Backspace = herstel, M = mis
+document.addEventListener('keydown', e => { if (screen !== 'play' || S?.hand || $('.sheet') || e.metaKey || e.ctrlKey || e.repeat || e.target.closest?.('button, .bed')) return; const b = $({ Enter: '#next', Backspace: '#undo', m: '#miss', M: '#miss' }[e.key] || '#geen'); if (b && !b.disabled) { e.preventDefault(); b.click(); } });
 function changed() { push(); refresh(); const s = derive(S.g); if (s.cur?.full && mine(s) && !useCam()) { stopTimers(); later(finishVisit, 1700); } if (s.cur?.full && demo && cam?.demo && useCam() && mine(s)) later(() => demo.clear(), 1500); }
 function autoDart(e) {
   const s = derive(S.g); if (!mine(s)) { if (S.mode === 'bot') queue.push(e); return; }
@@ -370,7 +379,7 @@ function menu() {
     add(prefs.voice ? 'Omroeper uit' : 'Omroeper aan', () => { prefs.voice = !prefs.voice; save(); });
     if (!S.hand) add('Zelf invoeren', () => { cam.stop(); sendStream(); sendView(); play(); });
     if (micTrack) add(micTrack.enabled ? 'Microfoon uit' : 'Microfoon aan', () => { micTrack.enabled = !micTrack.enabled; });
-    if (cam?.stream && !cam.demo) add('Andere camera', async () => { cam.facing = cam.facing === 'environment' ? 'user' : 'environment'; try { await cam.open(); sendStream(); align(play, true); } catch { cameraScreen(play); } });
+    if (cam?.stream && !cam.demo) add('Andere camera', async () => { await cam.other(); try { await cam.open(); sendStream(); align(play, true); } catch { cameraScreen(play); } });
     if (S.mode === 'online') add('Deel de link opnieuw', async () => { const url = inviteUrl(S.code); try { await (navigator.share ? navigator.share({ title: 'Tops darts', url }) : navigator.clipboard.writeText(url)); } catch { /* geannuleerd */ } });
     add('Stop deze wedstrijd', () => { store.del('match'); home(); });
   }, 'menu');
@@ -381,7 +390,7 @@ function ended() {
   if (screen === 'end') return; stopTimers(); const g = S.g, s = derive(g), w = s.winner; store.del('match'); say(`Game shot, and the match, ${g.players[w].name}`);
   const row = (t, f) => `<tr><td>${t}</td>${s.pl.map(p => `<td>${f(p)}</td>`).join('')}</tr>`;
   show('end', `<div class="page"><div class="brand">${mark()}<span>Tops</span></div><div class="result">${s.pl[0].legs}-${s.pl[1].legs}</div><h1>${esc(g.players[w].name)} wint</h1>
-    <table class="stats"><thead><tr><th><span class="sr">Onderdeel</span></th>${g.players.map(p => `<th>${esc(p.name)}</th>`).join('')}</tr></thead><tbody>${row('Gemiddelde', p => p.avg.toFixed(1))}${row('Hoogste beurt', p => p.best)}${row('Hoogste uitgooi', p => p.finish || '0')}${row('180', p => p.max)}${row('Pijlen', p => p.darts)}</tbody></table>
+    <table class="stats wide"><thead><tr><th><span class="sr">Onderdeel</span></th>${g.players.map(p => `<th>${esc(p.name)}</th>`).join('')}</tr></thead><tbody>${row('Gemiddelde', p => p.avg.toFixed(1))}${row('Hoogste beurt', p => p.best)}${row('Hoogste uitgooi', p => p.finish || '0')}${row('180', p => p.max)}${row('Pijlen', p => p.darts)}</tbody></table>
     <div class="end">${S.mode === 'online' && S.me === 1 ? '<p class="note">Je vriend start de revanche.</p>' : '<button class="btn go" id="again">Revanche</button>'}<button class="btn" id="home">Naar start</button></div></div>`);
   on('#home', home); on('#again', () => { S.g = { ...newGame({ ...g }), first: g.first ? 0 : 1, rev: g.rev + 1 }; push(); play(); });
 }
