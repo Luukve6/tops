@@ -12,7 +12,7 @@ import { sayable } from './names.js';
 import { Demo } from './demo.js';
 import { Link, makeCode, cleanCode, readGame } from './net.js';
 import { mark, PIC, wall, vinyl } from './art.js';
-import { lastCall, legCall, legFresh } from './caller.js';
+import { lastCall, legCall, legFresh, matchCall } from './caller.js';
 import { T, lang, setLang, detect, flag, LANGS } from './i18n.js';
 
 const $ = (s, r = document) => r.querySelector(s), app = $('#app');
@@ -108,7 +108,7 @@ let waiting = [], talking = null;
 function say(t, queue) {
   if (!prefs.voice) return; if (talking) { waiting = queue ? [...waiting, t] : [t]; return; }
   const me = talking = {}; speaker();
-  voice.talk(t, (S?.g?.players || []).map(p => sayable(p.name)), keep()).catch(() => {}).then(() => new Promise(r => setTimeout(r, 160))).then(() => {
+  voice.talk(t, calledNames(), keep()).catch(() => {}).then(() => new Promise(r => setTimeout(r, 160))).then(() => {
     if (talking !== me) return; talking = null; if (waiting.length) { const [n, ...rest] = waiting; waiting = []; say(n); waiting = rest; }
   });
 }
@@ -117,9 +117,16 @@ const hush = () => { waiting = []; talking = null; voice.quiet(); };
 function callOut() {
   if (derive(S.g).winner < 0 && mine(derive(S.g)) && unsure() >= 0) return; // eerst antwoord, dan pas omroepen
   const bot = S.mode === 'bot', c = lastCall(S.g, bot), old = S.called; S.called = c; let spoke = false;
-  if (old && c.n && (c.n > old.n || (c.n === old.n && c.text !== old.text))) { say(c.text); spoke = true; }
+  if (old && c.n && (c.n > old.n || (c.n === old.n && c.text !== old.text))) { if (derive(S.g).winner >= 0) hush(); say(c.text); spoke = true; } // winst wacht niet op de vorige zin
   if (legFresh(S.g)) { const leg = derive(S.g).leg; if (S.leg !== leg) { S.leg = leg; say(legCall(S.g, bot), spoke); } }
 }
+// Rekent in een stil moment, nooit terwijl hij praat
+const asked = new WeakMap(); // per potje: winzinnen die al klaarstaan
+function wins(text, g) {
+  const had = asked.get(g) || new Set(); if (!prefs.voice || had.has(text)) return; asked.set(g, had.add(text));
+  const go = () => { if (S?.g !== g || screen !== 'play') return; if (talkingNow()) return setTimeout(go, 500); voice.ahead(text, calledNames()).catch(() => {}); }; setTimeout(go, 700);
+}
+const calledNames = () => (S?.g?.players || []).map(p => sayable(p.name));
 const announce = t => { $('#live').textContent = t; };
 async function keepAwake() { try { if ((S || sender) && !wake) { wake = await navigator.wakeLock?.request('screen'); wake?.addEventListener('release', () => { wake = null; }); } } catch { /* niet ondersteund */ } }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && (S || sender)) keepAwake(); });
@@ -225,7 +232,7 @@ function onMessage(m) {
   if (m.t === 'hello' && S.g) { const i = 1 - S.me, n = String(m.name || '').slice(0, 14); if (S.me === 0 && S.g.players[i].name !== n) { S.g.players[i].name = n; S.g.rev++; } S.met = true; push(); onLink(); }
   if (m.t === 'state') {
     const g = readGame(m.g); if (!g) return;
-    if (!S.g || g.rev > S.g.rev) { const first = !S.g; S.g = g; keepGame(); if (first) { S.met = true; onLink(); } if (screen === 'end' && derive(g).winner < 0) play(); else if (screen === 'play') refresh(true); }
+    if (!S.g || g.rev > S.g.rev) { const first = !S.g; S.g = g; keepGame(); if (first) { S.met = true; onLink(); } if (screen === 'end') derive(g).winner < 0 ? play() : tally(); else if (screen === 'play') refresh(true); }
     else if (g.rev < S.g.rev) link.send({ t: 'state', g: S.g });
   }
   if (m.t === 'view') { remoteCam = !!m.cam; remoteView = Array.isArray(m.v) && m.v.length === 4 && m.v.every(n => Number.isFinite(n) && n > -3 && n < 4) && m.v[2] > .05 && m.v[3] > .05 ? m.v : null; if (screen === 'play') { stage(); fit(); } }
@@ -532,7 +539,10 @@ function chips() {
 }
 function refresh(force) {
   if (screen !== 'play') return; callOut(); const g = S.g, s = derive(g); if (s.winner >= 0) return ended();
-  if (prefs.party && s.pl.some(p => p.rem <= 170)) prepare($('.tube', tunes())).catch(() => {}); // winmuziek klaarzetten
+  if (s.pl.some(p => p.rem <= 170)) { // muziek en winzin klaarzetten
+    if (prefs.party) prepare($('.tube', tunes())).catch(() => {});
+    s.pl.forEach((p, i) => { if (p.rem <= 170 && p.legs + 1 >= g.legs) wins(matchCall(g, i, S.mode === 'bot'), g); });
+  }
   const me = mine(s), hint = r => { const t = routeText(r, s.left || 3, g.out); return t ? t.join('  ') : ''; };
   $('#tv').innerHTML = `<div class="head"><span>${g.legs > 1 ? T('Leg {1}, tot {0}', g.legs, s.leg) : g.start}</span><span>Legs</span><span>${T('Nog')}</span></div>` + g.players.map((p, i) => {
     const q = s.pl[i], now = i === s.turn, avg = T('Gemiddeld {0}', q.avg.toFixed(1));
@@ -578,7 +588,7 @@ function calc() {
   const out = $('output', e), err = $('p', e), draw = () => { out.textContent = v || '0'; out.classList.toggle('empty', !v); }; draw(); $('[data-k=undo]', e).disabled = !canUndo();
   const enter = used => {
     const n = +v, s = derive(S.g), rem = s.pl[s.turn].rem, bad = totalError(S.g, n); if (bad) { err.textContent = T(...bad); v = ''; draw(); return; }
-    if (n === rem && !used) { const min = [1, 2, 3].find(k => route(rem, k, S.g.out)); if (min < 3) return sheet(T('Uit met welke pijl?'), (b, close) => { const r = document.createElement('div'); r.className = 'seg num'; for (let k = min; k <= 3; k++) { const x = document.createElement('button'); x.textContent = k; x.onclick = () => { close(); enter(k); }; r.append(x); } b.append(r); }, 'menu'); }
+    if (n === rem && !used && s.pl[s.turn].legs + 1 < S.g.legs) { const min = [1, 2, 3].find(k => route(rem, k, S.g.out)); if (min < 3) return sheet(T('Uit met welke pijl?'), (b, close) => { const r = document.createElement('div'); r.className = 'seg num'; for (let k = min; k <= 3; k++) { const x = document.createElement('button'); x.textContent = k; x.onclick = () => { close(); enter(k); }; r.append(x); } b.append(r); }, 'menu'); }
     const bust = n > rem || (S.g.out === 'double' && rem - n === 1);
     addTotal(S.g, n, used || 3); announce(bust ? T('Te veel') : T('{0} gegooid', n)); push(); refresh(true);
     if (bust && screen === 'play') { const c = $('#call'); c.innerHTML = `<div class="call bust"><b>${T('Te veel')}</b></div>`; setTimeout(() => { if (c.isConnected && $('.bust', c)) c.innerHTML = ''; }, 1200); }
@@ -668,14 +678,23 @@ function celebrate() {
   const stop = party($('.tube'), $('#tune'), { play: [ICON.play, T('Speel Chase the Sun')], pause: [ICON.pause, T('Pauze')] }, talkingNow, () => prefs.vol);
   stopParty = () => { stop(); bar.classList.remove('on', 'big'); bar.inert = true; };
 }
+// Met de hand een totaal ingevoerd en uit: vanaf welke pijl kan dat? Leeg als er niets te kiezen valt.
+function lastDarts(g) { const v = g.visits.at(-1), d = v?.length === 1 && v[0].t && v[0]; return d ? [1, 2, 3].filter(k => route(d.v, k, g.out)) : []; }
 function ended() {
-  if (screen === 'end') return; callOut(); S.leg = 0; stopTimers(); const g = S.g, s = derive(g), w = s.winner, music = prefs.party && !S.back; S.placed = true; S.back = false; keepGame(); pin();
-  const row = (t, f) => `<tr><td>${t}</td>${s.pl.map(p => `<td>${f(p)}</td>`).join('')}</tr>`;
+  if (screen === 'end') return; const music = prefs.party && !S.back; if (music) celebrate(); // eerst de muziek, dan pas de rest
+  callOut(); S.leg = 0; stopTimers(); const g = S.g, w = derive(g).winner; S.placed = true; S.back = false; keepGame(); pin();
+  const s = derive(g), pick = S.mode === 'local' || w === S.me ? lastDarts(g) : [], playing = stopParty; stopParty = null;
   show('end', `<div class="page"><div class="brand">${mark()}<span>Tops</span></div><div class="result">${s.pl[0].legs}-${s.pl[1].legs}</div><h1>${esc(w === S.me && S.mode !== 'local' ? T('Jij wint') : T('{0} wint', who(w)))}</h1>
-    <table class="stats wide"><thead><tr><th><span class="sr">${T('Onderdeel')}</span></th>${g.players.map((p, i) => `<th>${esc(who(i))}</th>`).join('')}</tr></thead><tbody>${row(T('Gemiddelde'), p => p.avg.toFixed(1))}${row(T('Beste beurt'), p => p.best)}${row(T('Beste uitgooi'), p => p.finish || '0')}${row('180', p => p.max)}${row(T('Pijlen'), p => p.darts)}</tbody></table>
-    <div class="end">${S.mode === 'online' && S.me === 1 ? `<p class="note">${T('Wacht op je vriend')}</p>` : `<button class="btn go" id="again">${T('Nog een keer')}</button>`}<button class="btn" id="home">${T('Stoppen')}</button></div></div>`);
-  if (music) celebrate();
-  on('#home', home); on('#again', () => { S.g = { ...newGame({ ...g }), first: g.first ? 0 : 1, rev: g.rev + 1 }; push(); play(); });
+    <table class="stats wide" id="tally"></table>
+    <div class="end">${pick.length > 1 ? `<div class="out"><span>${T('Uit met welke pijl?')}</span><div class="seg num" role="group" aria-label="${T('Uit met welke pijl?')}">${pick.map(k => `<button data-k="${k}">${k}</button>`).join('')}</div></div>` : ''}${S.mode === 'online' && S.me === 1 ? `<p class="note">${T('Wacht op je vriend')}</p>` : `<button class="btn go" id="again">${T('Nog een keer')}</button>`}<button class="btn" id="home">${T('Stoppen')}</button></div></div>`);
+  stopParty = playing; tally();
+  on('.out [data-k]', e => { S.g.visits.at(-1)[0].t = +e.dataset.k; S.g.rev++; push(); tally(); });
+  on('#home', home); on('#again', () => { S.g = { ...newGame({ ...g }), first: g.first ? 0 : 1, rev: S.g.rev + 1 }; push(); play(); });
+}
+function tally() {
+  const g = S.g, s = derive(g), row = (t, f) => `<tr><td>${t}</td>${s.pl.map(p => `<td>${f(p)}</td>`).join('')}</tr>`;
+  $('#tally').innerHTML = `<thead><tr><th><span class="sr">${T('Onderdeel')}</span></th>${g.players.map((p, i) => `<th>${esc(who(i))}</th>`).join('')}</tr></thead><tbody>${row(T('Gemiddelde'), p => p.avg.toFixed(1))}${row(T('Beste beurt'), p => p.best)}${row(T('Beste uitgooi'), p => p.finish || '0')}${row('180', p => p.max)}${row(T('Pijlen'), p => p.darts)}</tbody>`;
+  app.querySelectorAll('.out [data-k]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.k === g.visits.at(-1)[0].t));
 }
 function leave() {
   stopTimers(); sender?.close(); sender = null; if (link) { link.send({ t: 'bye' }); link.close(true); link = null; } linkState = ''; remote = remoteView = null; if (rvEl) rvEl.srcObject = null;

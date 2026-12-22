@@ -31,7 +31,7 @@ export function party(box, button, text, soft = () => false, loud = () => 100) {
   const fail = () => { if (dead) return; box.hidden = true; button.hidden = true; };
   on = { change: label, fail }; box.hidden = button.hidden = false; label();
   button.onclick = () => { if (ready) playing ? player.pauseVideo() : player.playVideo(); };
-  const volume = () => { if (!ready) return; const now = Math.round(loud() * (soft() ? .3 : 1)); if (now !== was) { was = now; player.setVolume(now); } };
+  const volume = () => { if (!ready) return; const now = Math.round(loud() * (soft() ? .55 : 1)); if (now !== was) { was = now; player.setVolume(now); } };
   volume(); duck = setInterval(volume, 120);
   if (ready) player.playVideo(); else prepare(box).catch(fail);
   // Stoppen: speler terug naar het begin, klaar voor het volgende potje

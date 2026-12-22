@@ -4,7 +4,7 @@ import { nameSounds } from './names.js';
 import { sing, force, hall } from './roep.js';
 const DIR = new URL('../vendor/stem/', import.meta.url), RATE = 24000;
 // Iets langzamer afspelen maakt de stem lager en ouder
-const LOW = .93, LEAD = .12, GAP = .2;
+const LOW = .93, LEAD = .12, GAP = .2, STEP = 1.7; // STEP: stilte tussen de score en wat de ander nodig heeft, zoals op tv
 let engine = null, ctx = null, master = null, loud = 1, cur = null, resting = 0, tone = null;
 const get = async (f, kind) => { const r = await fetch(new URL(f, DIR)); if (!r.ok) throw new Error(`${f}: ${r.status}`); return r[kind](); };
 // Haalt de stem een keer op (7 MB) en houdt hem vast. Lukt het niet, dan mag een volgende zin het opnieuw proberen.
@@ -35,15 +35,20 @@ export function tidy(y) {
 }
 // Toon omhoog en met meer verschil tussen hoog en laag
 const lift = (y, up, wide) => sing(y, { tone: h => 150 * up * (h / 150) ** wide });
-export async function render(text, names) {
-  const v = await load(), parts = [];
+// Winzin vooraf maken: op het moment zelf hoeft er dan niets gerekend te worden, want dat houdt ook de winmuziek op
+const done = new Map(); const id = (text, names) => JSON.stringify([text, names]);
+export async function ahead(text, names) { const k = id(text, names); if (done.has(k)) return; const y = await render(text, names); if (done.size > 5) done.clear(); done.set(k, y); }
+export async function render(text, names = []) {
+  const ready = done.get(id(text, names)); if (ready) return ready;
+  const v = await load(), parts = [], gaps = [];
   for (const s of text.split(/(?<=[.!?])\s+/)) {
+    gaps.push(parts.length ? (/you require/.test(s) ? STEP : GAP) * RATE | 0 : 0);
     if (/^one hundred and eighty!$/i.test(s)) { parts.push(tidy(v.max)); continue; }
     // Een score of winst roept hij, wat je nog nodig hebt zegt hij rustiger
     const call = !s.includes(',') || s.endsWith('!'), y = tidy(v.say(await sounds(v, call ? s.replace(/\.$/, '!') : s, names), 1));
     parts.push(tidy(call ? force(lift(y, 1.12, 1.3), .75) : force(y, .4)));
   }
-  const gap = Math.round(GAP * RATE), out = new Float32Array(parts.reduce((n, p) => n + p.length + gap, 0)); let o = 0; for (const p of parts) { out.set(p, o); o += p.length + gap; }
+  const out = new Float32Array(parts.reduce((n, p, i) => n + p.length + gaps[i], 0)); let o = 0; parts.forEach((p, i) => { o += gaps[i]; out.set(p, o); o += p.length; });
   return tidy(hall(out));
 }
 // Moet uit een tik van de speler komen; anders geeft de browser geen geluid. Bij een computer blijft de speaker het hele potje open.
