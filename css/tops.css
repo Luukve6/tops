@@ -9,10 +9,13 @@
   --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px);
 }
 * { box-sizing: border-box; margin: 0; }
+/* Snel tikken zoomt nergens in, ook niet tussen de knoppen; knijpen om te zoomen blijft werken */
+*, *::before, *::after { touch-action: manipulation; }
 html, body { overflow-x: clip; background: var(--ink); color: var(--bone); font: 400 15px/1.35 var(--text); -webkit-text-size-adjust: 100%; overscroll-behavior: none; }
 button, input { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
-button { border: 0; background: none; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+button { border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button, .match, .setup { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 :focus-visible { outline: 3px solid var(--ice); outline-offset: 2px; }
 .sr { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
 #app { min-height: 100dvh; position: relative; isolation: isolate; }
@@ -72,7 +75,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 
 /* Camera instellen */
 .setup { position: fixed; inset: 0 0 auto; height: 100vh; height: 100dvh; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
-.stage { position: relative; overflow: hidden; background: var(--ink); touch-action: none; }
+.stage { position: relative; overflow: hidden; background: var(--ink); } .stage, .stage * { touch-action: none; }
 .stage video { position: absolute; left: 0; top: 0; transform-origin: 0 0; max-width: none; background: var(--panel); }
 .stage > svg.over { position: absolute; inset: 0; width: 100%; height: 100%; }
 .over .ring { fill: none; stroke: var(--ice); stroke-width: 2; } .over .ring.main { stroke: var(--sky); stroke-width: 3; }
