@@ -24,15 +24,15 @@ const later = (f, ms) => { const t = setTimeout(f, ms); timers.push(t); return t
 const stopTimers = () => { timers.forEach(clearTimeout); timers = []; };
 const useCam = () => !!cam?.H;
 
-// Volle vormen met rechte hoeken
-const cut = d => `<svg viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="${d}"/></svg>`;
+// Zelfde lijn als de iconen op het startscherm
+const thin = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">${d}</svg>`;
 const ICON = {
-  back: cut('M11 3.500 13.300 5.800 8.700 10.400H22V13.600H8.700L13.300 18.200 11 20.500 2.500 12Z'),
-  del: cut('M8 4H23V20H8L1 12ZM12 7.700 10.200 9.500 12.700 12 10.200 14.500 12 16.300 14.500 13.800 17 16.300 18.800 14.500 16.300 12 18.800 9.500 17 7.700 14.500 10.200Z'),
-  cam: cut('M2 7H7L9 4H15L17 7H22V20H2ZM12 9A4.300 4.300 0 1 0 12 17.600 4.300 4.300 0 1 0 12 9Z'),
-  minus: cut('M4 10.500H20V13.500H4Z'),
-  plus: cut('M10.500 4H13.500V10.500H20V13.500H13.500V20H10.500V13.500H4V10.500H10.500Z'),
-  menu: cut('M3 4.500H21V7.500H3ZM3 10.500H21V13.500H3ZM3 16.500H21V19.500H3Z'),
+  back: thin('<path d="M14.500 5 7.500 12 14.500 19"/>'),
+  del: thin('<path d="M8.500 5.500H21V18.500H8.500L3 12ZM12 9.500 17 14.500M17 9.500 12 14.500"/>'),
+  cam: thin('<path d="M3 7.500H7.500L9.500 4.500H14.500L16.500 7.500H21V19H3Z"/><circle cx="12" cy="13" r="3.250"/>'),
+  minus: thin('<path d="M5 12H19"/>'),
+  plus: thin('<path d="M5 12H19M12 5V19"/>'),
+  menu: thin('<path d="M4 9H20M4 15H20"/>'),
 };
 const BACK = () => `<button type="button" class="icon back" id="back" aria-label="${T('Terug')}">${ICON.back}</button>`, head = t => `<header class="hd">${BACK()}<h1>${t}</h1></header>`;
 function show(name, html) {

@@ -46,10 +46,10 @@ input[type=text] { width: 100%; min-height: 44px; padding: 0 12px; font-size: 16
 ::placeholder { color: var(--mute); opacity: .75; }
 input.code { font: 400 28px/1 var(--num); text-transform: uppercase; min-height: 54px; }
 .modes { display: grid; border-top: 3px solid var(--bone); margin: 0 calc(var(--pad) * -1); }
-.pick { display: grid; grid-template-columns: 50px minmax(0, 1fr); align-items: center; gap: 14px; text-align: left; padding: 8px var(--pad); border-bottom: 3px solid var(--raise); transition: background-color var(--fast); }
+.pick { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: center; gap: 16px; text-align: left; padding: 12px var(--pad); border-bottom: 3px solid var(--raise); transition: background-color var(--fast); }
 .pick:active { background: var(--raise); }
 .pick b { display: block; font: 400 24px/1.1 var(--num); } .pick small { color: var(--mute); font-size: 14px; }
-.pick svg { width: 50px; height: 50px; overflow: visible; }
+.pick svg { width: 36px; height: 36px; color: var(--sky); }
 .opt { display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: center; gap: 10px; }
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; }
 .seg button { min-height: 42px; padding: 0 4px; font-size: 15px; background: var(--panel); color: var(--mute); font-weight: 600; }
@@ -160,7 +160,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
   .brand { font-size: 40px; } .brand svg { width: 44px; height: 44px; }
   h1 { font-size: clamp(32px, 4.4vw, 60px); } .hd h1 { font-size: clamp(26px, 3.2vw, 42px); } .lead { font-size: 18px; }
   .btn { min-height: 52px; font-size: 17px; } input[type=text] { min-height: 52px; font-size: 18px; }
-  .modes { margin: 0; } .pick { grid-template-columns: 92px minmax(0, 1fr); gap: 24px; padding: 20px 12px; } .pick svg { width: 92px; height: 92px; } .pick b { font-size: 40px; } .wall { width: 900px; height: 900px; right: auto; left: -260px; top: calc(100dvh - 300px); } .pick small { font-size: 17px; } .pick:focus-visible { outline-offset: -4px; }
+  .modes { margin: 0; } .pick { grid-template-columns: 60px minmax(0, 1fr); gap: 28px; padding: 30px 12px; } .pick svg { width: 60px; height: 60px; } .pick b { font-size: 40px; } .wall { width: 900px; height: 900px; right: auto; left: -260px; top: calc(100dvh - 300px); } .pick small { font-size: 17px; } .pick:focus-visible { outline-offset: -4px; }
   .opts { gap: 20px; } .opt { grid-template-columns: 116px minmax(0, 1fr); } .opt > span, .field > span { font-size: 16px; } .seg button { min-height: 54px; font-size: 17px; } .seg.num button { font-size: 24px; } .level output { font-size: 76px; } .level p b { font-size: 24px; } .level p { font-size: 16px; }
   .codebox { font-size: 76px; } .qr.wide { width: min(340px, 50dvh); padding: 20px; } .scheme { max-height: 420px; }
   .stats { font-size: 18px; } .stats td { font-size: 28px; padding: 14px 0; } .stats td:first-child { font-size: 18px; } .result { font-size: 150px; }
@@ -183,7 +183,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
   .match, .match.hand { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .board .head, .row { grid-template-columns: minmax(0, 1fr) 40px 44%; } .row .who, .head span { padding: 0 12px; } .row .rem { padding-right: 12px; } .hand .rem { font-size: clamp(56px, min(10.4vw, 24dvh), 190px); }
   .low { padding: 12px 12px 12px 4px; } .acts .btn { padding: 0 8px; } .chip { font-size: 15px; padding: 0 12px; }
-  .pick { grid-template-columns: 64px minmax(0, 1fr); gap: 16px; padding: 16px 8px; } .pick svg { width: 64px; height: 64px; } .pick b { font-size: 30px; } .wall { width: 640px; height: 640px; left: -200px; top: calc(100dvh - 210px); } .pick small { font-size: 15px; }
+  .pick { grid-template-columns: 44px minmax(0, 1fr); gap: 18px; padding: 20px 8px; } .pick svg { width: 44px; height: 44px; } .pick b { font-size: 30px; } .wall { width: 640px; height: 640px; left: -200px; top: calc(100dvh - 210px); } .pick small { font-size: 15px; }
   .opt { grid-template-columns: 92px minmax(0, 1fr); } .opt > span { font-size: 15px; } .seg button { font-size: 15px; padding: 0 4px; } .tray { padding: 20px; } .tray h2 { font-size: 26px; }
   .stats { font-size: 16px; } .stats td { font-size: 22px; } .stats td:first-child { font-size: 15px; } .result { font-size: 110px; }
 }

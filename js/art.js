@@ -24,17 +24,13 @@ export function boardSvg(holes = []) {
   return `<svg class="dartboard" viewBox="-226 -226 452 452" role="img" aria-label="${T('Dartbord')}">${cache}${holes.map(h => `<circle class="hole" cx="${h.x.toFixed(1)}" cy="${(-h.y).toFixed(1)}" r="8"/>`).join('')}</svg>`;
 }
 
-// Drie keuzes op het startscherm, opgebouwd uit de ring en bull van het logo
-const pic = s => `<svg viewBox="0 0 48 48" aria-hidden="true">${s}</svg>`;
-const ring = (x, y, r, w, c, b) => `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="${c}" stroke-width="${w}"/><circle cx="${x}" cy="${y}" r="${b}" fill="${c}"/>`;
-const half = (c, turn) => `<g fill="${c}" transform="translate(24 24) rotate(${turn})"><path d="M-21-1A21 21 0 0 1 21-1H13.500A13.500 13.500 0 0 0-13.500-1ZM-6.500-1A6.500 6.500 0 0 1 6.500-1Z"/></g>`;
+// Drie keuzes op het startscherm: een kleur, een lijndikte, zo min mogelijk vormen
+const pic = s => `<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">${s}</svg>`;
+const DOT = (x, y, r = 2.75) => `<circle cx="${x}" cy="${y}" r="${r}" fill="currentColor" stroke="none"/>`;
 export const PIC = {
-  // Twee borden met een lijn ertussen
-  online: pic(`${ring(13, 13, 9.500, 5, 'var(--bone)', 3)}${ring(35, 35, 9.500, 5, 'var(--sky)', 3)}<path fill="none" stroke="var(--bone)" stroke-width="3" d="M29 8.500H39.500V19"/><path fill="none" stroke="var(--sky)" stroke-width="3" d="M8.500 29V39.500H19"/>`),
-  // Bord op een beeldscherm
-  bot: pic(`<path fill="var(--bone)" fill-rule="evenodd" d="M2 4H46V37H29V41H36V45H12V41H19V37H2ZM7 9V32H41V9Z"/>${ring(24, 20.500, 6.500, 3.500, 'var(--sky)', 2)}`),
-  // Een bord, twee helften
-  local: pic(`${half('var(--bone)', 0)}${half('var(--sky)', 180)}`),
+  online: pic('<circle cx="16" cy="16" r="12"/><ellipse cx="16" cy="16" rx="5" ry="12"/><path d="M4 16H28"/>'), // wereldbol
+  bot: pic(`<path d="M4.250 5.750H27.750V22.250H4.250ZM10 27.500H22"/>${DOT(16, 14)}`), // scherm met bull
+  local: pic(`${DOT(10, 10, 4)}${DOT(22, 10, 4)}<path d="M3.750 26V24A6.250 6.250 0 0 1 16 24V26M16 24A6.250 6.250 0 0 1 28.250 24V26"/>`), // twee spelers
 };
 // Groot bord achter het startscherm, in de kleuren van de muur
 export function wall() {
