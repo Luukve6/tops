@@ -19,6 +19,23 @@
 <body>
 <main id="app"><noscript>Tops needs JavaScript to score your darts.</noscript></main>
 <div id="live" class="sr" aria-live="polite"></div>
+<script>
+// Start de app niet, dan heeft de browser oude en nieuwe bestanden door elkaar. Een keer alles vers ophalen en herladen.
+(function () {
+  var done = false;
+  function started() { return document.querySelector('#app > :not(noscript)'); }
+  function heal() {
+    if (done || started()) return; done = true; var again = false;
+    try { again = Date.now() - (+sessionStorage.getItem('tops.heal') || 0) < 60000; sessionStorage.setItem('tops.heal', Date.now()); } catch (e) { again = true; }
+    if (again) { var nl = /^nl/i.test(navigator.language), b = document.createElement('button'); b.className = 'btn go'; b.textContent = nl ? 'Tops start niet. Opnieuw laden' : 'Tops did not start. Reload'; b.onclick = function () { try { sessionStorage.removeItem('tops.heal'); } catch (e) { /* mag */ } location.reload(); }; document.getElementById('app').appendChild(b); return; }
+    var files = performance.getEntriesByType('resource').map(function (r) { return r.name; }).filter(function (u) { return u.indexOf(location.origin) === 0; });
+    var old = window.caches ? caches.keys().then(function (k) { return Promise.all(k.filter(function (n) { return n.indexOf('tops-') === 0; }).map(function (n) { return caches.delete(n); })); }) : Promise.resolve();
+    old.catch(function () {}).then(function () { return Promise.all([location.href.split('#')[0]].concat(files).map(function (u) { return fetch(u, { cache: 'reload' }).catch(function () {}); })); }).then(function () { location.reload(); });
+  }
+  addEventListener('error', function (e) { if (e.target && e.target.tagName === 'SCRIPT' || !started()) setTimeout(heal, 300); }, true);
+  addEventListener('load', function () { setTimeout(heal, 4000); });
+})();
+</script>
 <script src="vendor/peerjs.min.js" defer></script>
 <script src="vendor/qrcode.js" defer></script>
 <script type="module" src="js/app.js"></script>
