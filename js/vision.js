@@ -76,15 +76,17 @@ export function calibrate(px, w, h, hint) {
     const k = Math.max(1, Math.max(w, h) / 960), S = planes(px, w, h, k), o = (k - 1) / 2, down = G => [(G[0] - o * G[6]) / k, (G[1] - o * G[7]) / k, (G[2] - o) / k, (G[3] - o * G[6]) / k, (G[4] - o * G[7]) / k, (G[5] - o) / k, G[6], G[7]], up = G => [G[0] * k + o * G[6], G[1] * k + o * G[7], G[2] * k + o, G[3] * k + o * G[6], G[4] * k + o * G[7], G[5] * k + o, G[6], G[7]];
     const G = refine(level(S, down(H)), down(H)); if (parts(S, G)[1] > parts(S, down(H))[1] - .05) H = up(G);
   }
-  // Welke kant op? Eerst kijken of de camera nog hetzelfde staat (hint). Anders beslissen de cijfers. Zijn die niet te lezen,
-  // dan 20 zo hoog mogelijk in beeld en turned = false: de app vraagt het.
+  // Welke kant op? De cijfers beslissen. Zijn die niet te lezen, dan geldt de stand van daarnet (hint) als de camera amper bewoog.
+  // Alleen op de hint vertrouwen kan niet: 36 graden gedraaid ziet een bord er op de cijfers na hetzelfde uit.
+  // Weten we het dan nog niet: 20 zo hoog mogelijk in beeld en turned = false, de app vraagt het.
   const lum = (u, v) => { const x = Math.round(u), y = Math.round(v); if (x < 0 || y < 0 || x >= w || y >= h) return null; const i = (y * w + x) * 4; return (px[i] + px[i + 1] + px[i + 2]) / 765; };
   const rim = G => [0, 1, 2, 3].map(q => project(G, Math.sin(q * Math.PI / 2) * 170, Math.cos(q * Math.PI / 2) * 170)), size = Math.hypot(...[0, 1].map(q => project(H, 0, 170)[q] - project(H, 0, 0)[q]));
+  const num = readNumbers(lum, H), turned = conf > FOUND && num.sure > NUMSURE && num.score > .25; let to = num.k;
   if (hint) { // nauwelijks verschoven: de stand van daarnet geldt nog
     const old = rim(hint); let best = 0, d = 1e9; for (let i = 0; i < 20; i += 2) { const e = Math.max(...rim(turn(H, i)).map((q, k) => Math.hypot(q[0] - old[k][0], q[1] - old[k][1]))); if (e < d) { d = e; best = i; } }
-    if (d < size * .15) return { H: turn(H, best), conf, turned: true };
+    const clear = turned && num.sure > NUMSURE * 2; // de oude stand omdraaien mag alleen als de cijfers heel duidelijk zijn (gemeten: leesbaar geeft .18 of meer)
+    if (d < size * .15 && (num.k === best || !clear)) return { H: turn(H, best), conf, turned: num.k === best || !(num.sure > NUMSURE / 2 && num.score > .2) }; // cijfers spreken het half tegen: vragen
   }
-  const num = readNumbers(lum, H), turned = conf > FOUND && num.sure > NUMSURE && num.score > .25; let to = num.k;
   if (!turned) { const [cu, cv] = project(H, 0, 0); let d = 1e9; for (let i = 0; i < 20; i += 2) { const [u, v] = project(turn(H, i), 0, 170), e = (v - cv) / Math.hypot(u - cu, v - cv); if (e < d) { d = e; to = i; } } }
   return { H: turn(H, to), conf, turned, sure: num.sure, score: num.score };
 }
