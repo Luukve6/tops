@@ -7,7 +7,7 @@ export function newGame({ start = 501, out = 'double', legs = 1, players }) {
 }
 
 export function derive(g) {
-  const n = g.players.length, pl = g.players.map(() => ({ rem: g.start, legs: 0, darts: 0, points: 0, best: 0, finish: 0, tons: 0, max: 0, last: null }));
+  const n = g.players.length, pl = g.players.map(() => ({ rem: g.start, legs: 0, darts: 0, points: 0, best: 0, finish: 0, tons: 0, max: 0, last: null, hits: [], bust: false }));
   let starter = (g.first || 0) % n, turn = starter, winner = -1, leg = 1;
   const play = (ds, open) => {
     const p = pl[turn]; let rem = p.rem, bust = false, won = false, used = 0;
@@ -18,7 +18,7 @@ export function derive(g) {
     }
     const sum = bust ? 0 : p.rem - rem, full = bust || won || used === 3;
     if (open) return { rem: bust ? p.rem : rem, sum, bust, won, full, used };
-    p.darts += used; p.points += sum; p.last = sum; p.best = Math.max(p.best, sum);
+    p.darts += used; p.points += sum; p.last = sum; p.hits = ds; p.bust = bust; p.best = Math.max(p.best, sum);
     if (sum === 180) p.max++; else if (sum >= 100) p.tons++;
     if (won) {
       p.finish = Math.max(p.finish, sum); p.legs++;
@@ -37,9 +37,9 @@ export function addDart(g, d) { if (derive(g).cur.full) return false; g.cur.push
 const NEVER = [163, 166, 169, 172, 173, 175, 176, 178, 179];
 export function totalError(g, v) {
   const s = derive(g), rem = s.pl[s.turn].rem;
-  if (!Number.isInteger(v) || v < 0 || v > 180) return ['Hoogste beurt is 180'];
-  if (NEVER.includes(v)) return ['{0} kan niet met drie pijlen', v];
-  if (v === rem && !route(rem, 3, g.out)) return ['{0} uitgooien kan niet', v];
+  if (!Number.isInteger(v) || v < 0 || v > 180) return ['Meer dan 180 kan niet'];
+  if (NEVER.includes(v)) return ['{0} kan niet', v];
+  if (v === rem && !route(rem, 3, g.out)) return ['{0} kan niet uit', v];
   return '';
 }
 export function addTotal(g, v, used = 3) {
