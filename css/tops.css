@@ -31,6 +31,9 @@ h1, h2 { font: 400 clamp(23px, 7vw, 30px)/1.08 var(--num); overflow-wrap: break-
 .page .end { margin-top: auto; display: grid; gap: 10px; }
 .brand { display: flex; align-items: center; gap: 9px; min-height: 40px; font: 400 28px/1 var(--num); }
 .brand svg { width: 30px; height: 30px; }
+/* Taalknop */
+.lang { position: relative; margin-left: auto; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; background: var(--panel); border-radius: var(--r); font: 600 14px/1 var(--text); } .lang:active { background: var(--line); }
+.brand .lang svg { width: 24px; height: 16px; border-radius: 2px; }
 .hd { display: flex; align-items: center; gap: 10px; } .hd h1 { font-size: clamp(21px, 6.2vw, 27px); }
 .icon.back { flex: none; background: var(--panel); } .bar .icon.back { background: var(--shade); }
 .lead { color: var(--mute); font-size: 15px; max-width: 42ch; }
@@ -140,6 +143,7 @@ input[type=range] { width: 100%; height: 36px; accent-color: var(--sky); backgro
   .page:has(> .wide) { max-width: 1120px; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); grid-template-rows: repeat(5, auto) minmax(0, 1fr); align-content: center; column-gap: clamp(48px, 7vw, 96px); row-gap: 0; }
   .page:has(> .wide) > * { grid-column: 1; margin: 0 0 20px; } .page > .wide.wide { grid-column: 2; grid-row: 1 / -1; align-self: center; margin: 0; }
   .page:has(> .wide) { min-height: 0; padding-block: 48px; } #app:has(> .page > .wide) { display: grid; align-items: center; }
+  .lang { min-height: 44px; font-size: 16px; }
   .brand { font-size: 40px; } .brand svg { width: 44px; height: 44px; }
   h1 { font-size: clamp(38px, 4.4vw, 60px); } .hd h1 { font-size: clamp(30px, 3.2vw, 42px); } .lead { font-size: 18px; }
   .btn { min-height: 52px; font-size: 17px; } input[type=text] { min-height: 52px; font-size: 18px; }

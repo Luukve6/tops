@@ -56,5 +56,5 @@ export function readGame(g) {
   if (!g || ![301, 501, 701].includes(g.start) || !['double', 'straight'].includes(g.out) || !int(g.legs, 1, 9) || !int(g.rev, 0, 1e6) || !Array.isArray(g.visits) || g.visits.length > 3000 || !Array.isArray(g.players) || g.players.length !== 2) return null;
   const V = v => Array.isArray(v) && v.length <= 3 && v.map(D); const visits = g.visits.map(V), cur = V(g.cur);
   if (!cur || cur.includes(null) || visits.some(v => !v || v.includes(null))) return null;
-  return { start: g.start, out: g.out, legs: g.legs, first: g.first ? 1 : 0, rev: g.rev, visits, cur, players: g.players.map(p => ({ name: String(p?.name || 'Speler').slice(0, 14) })) };
+  return { start: g.start, out: g.out, legs: g.legs, first: g.first ? 1 : 0, rev: g.rev, visits, cur, players: g.players.map(p => ({ name: String(p?.name || '').slice(0, 14) })) };
 }

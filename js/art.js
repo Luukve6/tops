@@ -1,5 +1,6 @@
 // Logo en getekend bord.
 import { R, ORDER } from './board.js';
+import { T } from './i18n.js';
 const pt = (r, a) => `${(Math.sin(a) * r).toFixed(2)} ${(-Math.cos(a) * r).toFixed(2)}`;
 export function sector(r0, r1, a0, a1) {
   const g = a1 - a0 > Math.PI ? 1 : 0;
@@ -20,5 +21,5 @@ export function boardSvg(holes = []) {
     });
     return s + `<circle r="${R.outer}" fill="var(--ice)"/><circle r="${R.bull}" fill="var(--sky)"/>`;
   })();
-  return `<svg class="dartboard" viewBox="-226 -226 452 452" role="img" aria-label="Dartbord">${cache}${holes.map(h => `<circle class="hole" cx="${h.x.toFixed(1)}" cy="${(-h.y).toFixed(1)}" r="8"/>`).join('')}</svg>`;
+  return `<svg class="dartboard" viewBox="-226 -226 452 452" role="img" aria-label="${T('Dartbord')}">${cache}${holes.map(h => `<circle class="hole" cx="${h.x.toFixed(1)}" cy="${(-h.y).toFixed(1)}" r="8"/>`).join('')}</svg>`;
 }

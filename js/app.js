@@ -4,13 +4,15 @@ import { LEVELS, throwDart } from './bot.js';
 import { Camera, place } from './camera.js';
 import { Demo } from './demo.js';
 import { Link, makeCode, cleanCode, readGame } from './net.js';
-import { mark, boardSvg, sector } from './art.js';
+import { mark, boardSvg } from './art.js';
+import { T, lang, setLang, detect, flag } from './i18n.js';
 
 const $ = (s, r = document) => r.querySelector(s), app = $('#app');
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('tops.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('tops.' + k, JSON.stringify(v)); } catch { /* privémodus */ } }, del(k) { try { localStorage.removeItem('tops.' + k); } catch { /* idem */ } } };
 const prefs = { name: '', level: 3, start: 501, legs: 1, out: 'double', voice: true, talk: true, count: 'cam', ...store.get('prefs', {}) };
 const save = () => store.set('prefs', prefs);
+setLang(prefs.lang || detect()); // eigen keuze gaat voor; taal wordt nooit naar de ander gestuurd
 const demoMode = new URLSearchParams(location.search).has('demo');
 
 /* ---------- Toestand ---------- */
@@ -34,7 +36,7 @@ const PIC = {
   local: line('<circle cx="11.500" cy="10" r="5.500"/><path d="M2 27.500c0-5.800 3.800-9 9.500-9s9.500 3.200 9.500 9M21 5a5.500 5.500 0 0 1 0 10M24.500 19.300c3.600 1.200 5.500 4 5.500 8.200"/>'),
 };
 
-const BACK = `<button type="button" class="icon back" id="back" aria-label="Terug">${ICON.back}</button>`, head = t => `<header class="hd">${BACK}<h1>${t}</h1></header>`;
+const BACK = () => `<button type="button" class="icon back" id="back" aria-label="${T('Terug')}">${ICON.back}</button>`, head = t => `<header class="hd">${BACK()}<h1>${t}</h1></header>`;
 function show(name, html) {
   screen = name; app.innerHTML = html; window.scrollTo(0, 0);
   if (name !== 'home' && !history.state?.in) history.pushState({ in: 1 }, ''); // terugknop van de telefoon = pijl linksboven
@@ -57,40 +59,44 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && S)
 /* ---------- Start ---------- */
 function home() {
   leave(); const old = store.get('match', null), resume = old && Date.now() - old.at < 3 * 36e5;
-  show('home', `<div class="page"><div class="brand">${mark()}<span>Tops</span></div>
-    <h1>Gooi. Je camera telt.</h1>
-    <label class="field"><span>Jouw naam op het bord</span><input type="text" id="name" maxlength="14" autocomplete="nickname" placeholder="Naam" value="${esc(prefs.name)}"></label>
-    ${resume ? '<button class="btn go" id="resume">Verder met je wedstrijd</button>' : ''}
+  show('home', `<div class="page"><div class="brand">${mark()}<span>Tops</span><button class="lang" id="lang" aria-label="${lang === 'nl' ? 'Switch to English' : 'Schakel naar Nederlands'}">${flag(lang)}${lang.toUpperCase()}</button></div>
+    <h1>${T('Gooi. Je camera telt.')}</h1>
+    <label class="field"><span>${T('Jouw naam op het bord')}</span><input type="text" id="name" maxlength="14" autocomplete="nickname" placeholder="${T('Naam')}" value="${esc(prefs.name)}"></label>
+    ${resume ? `<button class="btn go" id="resume">${T('Verder met je wedstrijd')}</button>` : ''}
     <div class="modes wide">
-      <button class="pick" data-mode="online">${PIC.online}<span><b>Online</b><small>Ieder op zijn eigen bord, met live beeld</small></span></button>
-      <button class="pick" data-mode="bot">${PIC.bot}<span><b>Computer</b><small>Tien niveaus, van beginner tot prof</small></span></button>
-      <button class="pick" data-mode="local">${PIC.local}<span><b>Samen</b><small>Om de beurt op hetzelfde bord</small></span></button>
+      <button class="pick" data-mode="online">${PIC.online}<span><b>Online</b><small>${T('Ieder op zijn eigen bord, met live beeld')}</small></span></button>
+      <button class="pick" data-mode="bot">${PIC.bot}<span><b>Computer</b><small>${T('Tien niveaus, van beginner tot prof')}</small></span></button>
+      <button class="pick" data-mode="local">${PIC.local}<span><b>${T('Samen')}</b><small>${T('Om de beurt op hetzelfde bord')}</small></span></button>
     </div>
-    <p class="lead end">Gratis, zonder account. Tellen gebeurt op je eigen telefoon.</p></div>`);
+    <p class="lead end">${T('Gratis, zonder account. Tellen gebeurt op je eigen toestel.')}</p></div>`);
   $('#name').addEventListener('input', e => { prefs.name = e.target.value.trim(); save(); });
+  on('#lang', () => { prefs.lang = lang === 'nl' ? 'en' : 'nl'; save(); setLang(prefs.lang); home(); $('#lang').focus(); });
   on('[data-mode]', e => setup(e.dataset.mode)); on('#resume', () => restore(old));
 }
-const myName = () => prefs.name || 'Speler 1';
+const myName = () => prefs.name;
+// Zonder eigen naam: standaardnaam in de taal van dit toestel
+const who = i => S.g.players[i].name || (S.mode === 'bot' && i === 1 ? 'Computer' : T('Speler {0}', i + 1));
+const name = d => d.v ? label(d) : T('Mis');
 
 function setup(mode) {
-  show('setup', `<div class="page">${head(`${{ online: 'Online spelen', bot: 'Tegen de computer', local: 'Samen op één bord' }[mode]}`)}<div class="side">
-    ${mode === 'bot' ? `<div class="level"><output id="avg"></output><p>gemiddeld per beurt gooit de computer</p><input type="range" id="lvl" min="0" max="9" value="${prefs.level}" aria-label="Niveau van de computer"></div>` : ''}
-    ${mode === 'local' ? '<label class="field"><span>Naam van speler 2</span><input type="text" id="p2" maxlength="14" placeholder="Speler 2"></label>' : ''}
-    ${mode === 'online' ? '<button class="btn" id="join">Ik heb een code gekregen</button>' : ''}
+  show('setup', `<div class="page">${head(`${{ online: T('Online spelen'), bot: T('Tegen de computer'), local: T('Samen op één bord') }[mode]}`)}<div class="side">
+    ${mode === 'bot' ? `<div class="level"><output id="avg"></output><p>${T('gemiddeld per beurt gooit de computer')}</p><input type="range" id="lvl" min="0" max="9" value="${prefs.level}" aria-label="${T('Niveau van de computer')}"></div>` : ''}
+    ${mode === 'local' ? `<label class="field"><span>${T('Naam van speler 2')}</span><input type="text" id="p2" maxlength="14" placeholder="${T('Speler {0}', 2)}"></label>` : ''}
+    ${mode === 'online' ? `<button class="btn" id="join">${T('Ik heb een code gekregen')}</button>` : ''}
     </div><div class="opts wide">
-    <div class="opt"><span>Tellen</span>${seg('count', [['cam', 'Camera'], ['hand', 'Zelf']])}</div>
-    <div class="opt"><span>Vanaf</span>${seg('start', [[301, 301], [501, 501], [701, 701]], 1)}</div>
-    <div class="opt"><span>Legs winnen</span>${seg('legs', [[1, 1], [2, 2], [3, 3], [5, 5]], 1)}</div>
-    <div class="opt"><span>Uitgooien</span>${seg('out', [['double', 'Dubbel'], ['straight', 'Alles mag']])}</div>
-    <div class="opt"><span>Omroeper</span>${seg('voice', [[true, 'Aan'], [false, 'Uit']])}</div>
-    ${mode === 'online' ? `<div class="opt"><span>Praten</span>${seg('talk', [[true, 'Aan'], [false, 'Uit']])}</div>` : ''}
-    </div><div class="end"><button class="btn go" id="go">${mode === 'online' ? 'Maak wedstrijd' : 'Start'}</button></div></div>`);
+    <div class="opt"><span>${T('Tellen')}</span>${seg('count', [['cam', 'Camera'], ['hand', T('Zelf')]])}</div>
+    <div class="opt"><span>${T('Vanaf')}</span>${seg('start', [[301, 301], [501, 501], [701, 701]], 1)}</div>
+    <div class="opt"><span>${T('Legs winnen')}</span>${seg('legs', [[1, 1], [2, 2], [3, 3], [5, 5]], 1)}</div>
+    <div class="opt"><span>${T('Uitgooien')}</span>${seg('out', [['double', T('Dubbel')], ['straight', T('Alles mag')]])}</div>
+    <div class="opt"><span>${T('Omroeper')}</span>${seg('voice', [[true, T('Aan')], [false, T('Uit')]])}</div>
+    ${mode === 'online' ? `<div class="opt"><span>${T('Praten')}</span>${seg('talk', [[true, T('Aan')], [false, T('Uit')]])}</div>` : ''}
+    </div><div class="end"><button class="btn go" id="go">${mode === 'online' ? T('Maak wedstrijd') : 'Start'}</button></div></div>`);
   wireSeg(); on('#back', home); on('#join', () => join(''));
   if (mode === 'bot') { const f = () => { prefs.level = +$('#lvl').value; $('#avg').textContent = LEVELS[prefs.level].avg; save(); }; $('#lvl').addEventListener('input', f); f(); }
   on('#go', () => {
     const base = { start: prefs.start, legs: prefs.legs, out: prefs.out };
     if (mode === 'online') return hostGame(base);
-    const other = mode === 'bot' ? 'Computer' : ($('#p2').value.trim() || 'Speler 2');
+    const other = mode === 'bot' ? '' : $('#p2').value.trim();
     S = { mode, me: 0, level: prefs.level, g: newGame({ ...base, players: [{ name: myName() }, { name: other }] }) }; begin();
   });
 }
@@ -114,7 +120,7 @@ async function mic() { if (!prefs.talk || micTrack || demoMode) return; try { mi
 function push() { if (S?.mode === 'online') link?.send({ t: 'state', g: S.g }); if (S) store.set('match', { at: Date.now(), mode: S.mode, me: S.me, level: S.level, code: S.code, g: S.g }); }
 function onMessage(m) {
   if (!S) return;
-  if (m.t === 'hello' && S.g) { const i = 1 - S.me, n = String(m.name || 'Vriend').slice(0, 14); if (S.me === 0 && S.g.players[i].name !== n) { S.g.players[i].name = n; S.g.rev++; push(); } S.met = true; onLink(); }
+  if (m.t === 'hello' && S.g) { const i = 1 - S.me, n = String(m.name || '').slice(0, 14); if (S.me === 0 && S.g.players[i].name !== n) { S.g.players[i].name = n; S.g.rev++; push(); } S.met = true; onLink(); }
   if (m.t === 'state') {
     const g = readGame(m.g); if (!g) return;
     if (!S.g || g.rev > S.g.rev) { const first = !S.g; S.g = g; store.set('match', { at: Date.now(), mode: S.mode, me: S.me, code: S.code, g }); if (first) { S.met = true; onLink(); } if (screen === 'end' && derive(g).winner < 0) play(); else if (screen === 'play') refresh(true); }
@@ -124,31 +130,31 @@ function onMessage(m) {
   if (m.t === 'bye') { linkState = 'gone'; onLink(); }
 }
 function onLink() {
-  if (screen === 'lobby') lobbyText(); if (screen === 'join') { const n = $('#msg'); if (n) { n.hidden = false; n.textContent = LINKTEXT[linkState] || 'Verbonden'; } if (S?.met && S.g) begin(); }
+  if (screen === 'lobby') lobbyText(); if (screen === 'join') { const n = $('#msg'); if (n) { n.hidden = false; n.textContent = T(LINKTEXT[linkState] || '') || T('Verbonden'); } if (S?.met && S.g) begin(); }
   if (screen === 'play') chips();
 }
 function hostGame(base) {
-  const code = makeCode(); S = { mode: 'online', me: 0, code, g: newGame({ ...base, players: [{ name: myName() }, { name: 'Vriend' }] }) }; openLink(code, true);
+  const code = makeCode(); S = { mode: 'online', me: 0, code, g: newGame({ ...base, players: [{ name: myName() }, { name: '' }] }) }; openLink(code, true);
   const url = inviteUrl(code), q = qrcode(0, 'M'); q.addData(url); q.make();
-  show('lobby', `<div class="page">${head(`Nodig je vriend uit`)}<p class="lead">Stuur de link. Openen is genoeg, er is geen account nodig.</p>
+  show('lobby', `<div class="page">${head(T('Nodig je vriend uit'))}<p class="lead">${T('Stuur de link. Openen is genoeg, er is geen account nodig.')}</p>
     <div class="codebox" aria-label="Code ${code.split('').join(' ')}">${code}</div><div class="qr wide">${q.createSvgTag({ cellSize: 4, margin: 0, scalable: true })}</div>
-    <div class="end"><p class="note" id="msg" role="status"></p><button class="btn go" id="share">Deel de link</button><button class="btn" id="next">Ga vast naar het bord</button></div></div>`);
+    <div class="end"><p class="note" id="msg" role="status"></p><button class="btn go" id="share">${T('Deel de link')}</button><button class="btn" id="next">${T('Ga vast naar het bord')}</button></div></div>`);
   lobbyText(); on('#back', home); on('#next', begin);
-  on('#share', async e => { try { if (navigator.share) await navigator.share({ title: 'Tops darts', text: `Darten? Code ${code}`, url }); else { await navigator.clipboard.writeText(url); e.textContent = 'Link gekopieerd'; } } catch { /* geannuleerd */ } });
+  on('#share', async e => { try { if (navigator.share) await navigator.share({ title: 'Tops darts', text: T('Darten? Code {0}', code), url }); else { await navigator.clipboard.writeText(url); e.textContent = T('Link gekopieerd'); } } catch { /* geannuleerd */ } });
 }
-function lobbyText() { const n = $('#msg'); if (!n) return; n.textContent = S?.met && linkState === 'live' ? `${S.g.players[1].name} is er. Ga naar het bord.` : LINKTEXT[linkState] || 'Verbinden'; if (S?.met) { $('#next').classList.add('go'); $('#share').classList.remove('go'); } }
+function lobbyText() { const n = $('#msg'); if (!n) return; n.textContent = S?.met && linkState === 'live' ? T('{0} is er. Ga naar het bord.', who(1)) : T(LINKTEXT[linkState] || '') || T('Verbinden'); if (S?.met) { $('#next').classList.add('go'); $('#share').classList.remove('go'); } }
 function join(code) {
-  leave(); show('join', `<form class="page" id="f">${head(`Doe mee met een vriend`)}
+  leave(); show('join', `<form class="page" id="f">${head(T('Doe mee met een vriend'))}
     <label class="field"><span>Code</span><input class="code" type="text" id="code" maxlength="7" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${esc(code)}"></label>
-    <label class="field"><span>Jouw naam op het bord</span><input type="text" id="name" maxlength="14" autocomplete="nickname" placeholder="Naam" value="${esc(prefs.name)}"></label>
-    <div class="opt"><span>Tellen</span>${seg('count', [['cam', 'Camera'], ['hand', 'Zelf']])}</div>
-    <div class="opt"><span>Praten</span>${seg('talk', [[true, 'Aan'], [false, 'Uit']])}</div>
-    <div class="end"><p class="note" id="msg" role="status" hidden></p><button class="btn go">Meedoen</button></div></form>`);
+    <label class="field"><span>${T('Jouw naam op het bord')}</span><input type="text" id="name" maxlength="14" autocomplete="nickname" placeholder="${T('Naam')}" value="${esc(prefs.name)}"></label>
+    <div class="opt"><span>${T('Tellen')}</span>${seg('count', [['cam', 'Camera'], ['hand', T('Zelf')]])}</div>
+    <div class="opt"><span>${T('Praten')}</span>${seg('talk', [[true, T('Aan')], [false, T('Uit')]])}</div>
+    <div class="end"><p class="note" id="msg" role="status" hidden></p><button class="btn go">${T('Meedoen')}</button></div></form>`);
   wireSeg(); on('#back', () => { history.replaceState(null, '', location.pathname + location.search); home(); });
   $('#f').addEventListener('submit', e => {
     e.preventDefault(); const c = cleanCode($('#code').value), m = $('#msg'); m.hidden = false; prefs.name = $('#name').value.trim(); save();
-    if (c.length !== 6) { m.textContent = 'Een code heeft zes tekens.'; return; }
-    S = { mode: 'online', me: 1, code: c, g: null }; m.textContent = 'Verbinden'; openLink(c, false);
+    if (c.length !== 6) { m.textContent = T('Een code heeft zes tekens.'); return; }
+    S = { mode: 'online', me: 1, code: c, g: null }; m.textContent = T('Verbinden'); openLink(c, false);
   });
 }
 function restore(o) {
@@ -185,18 +191,18 @@ const OK = 1.15; // minimale zekerheid van de bordherkenning
 function cameraScreen(done) {
   const back = () => { stopTimers(); if (S?.g && derive(S.g).winner < 0 && (S.g.rev || S.mode === 'online') && S.met !== false) return play(); home(); };
   if (cam?.stream) return align(done, true);
-  show('camask', `<div class="page">${head(`Zet je camera bij het bord`)}
-    <p class="lead">Schuin onder of naast het bord, op 60 tot 120 cm. Zo ziet de camera waar de punt zit. Gebruik een standaard en zorg voor goed licht.</p>
+  show('camask', `<div class="page">${head(T('Zet je camera bij het bord'))}
+    <p class="lead">${T('Schuin onder of naast het bord, op 60 tot 120 cm. Zo ziet de camera waar de punt zit. Gebruik een standaard en zorg voor goed licht.')}</p>
     <svg class="scheme wide" viewBox="0 0 320 150" aria-hidden="true"><path d="M20 10v130" stroke="var(--line)" stroke-width="4"/><path d="M26 28v72" stroke="var(--sky)" stroke-width="12"/><path d="M34 32 176 116M34 96 176 116" stroke="var(--ice)" stroke-width="2"/><path d="m172 100 14 28" stroke="var(--bone)" stroke-width="10"/><path d="M180 122v20" stroke="var(--line)" stroke-width="4"/><circle cx="288" cy="46" r="10" fill="var(--bone)"/><path d="M288 60v44l-10 36m10-36 10 36m-10-72-26-4" stroke="var(--bone)" stroke-width="7" fill="none"/></svg>
-    <div class="end"><p class="note bad" id="msg" role="alert" hidden></p><button class="btn go" id="open">Zet camera aan</button><button class="btn" id="hand">Zelf invoeren</button><button class="btn bare" id="demo">Geen bord hier? Speel op een demobord</button></div></div>`);
+    <div class="end"><p class="note bad" id="msg" role="alert" hidden></p><button class="btn go" id="open">${T('Zet camera aan')}</button><button class="btn" id="hand">${T('Zelf invoeren')}</button><button class="btn bare" id="demo">${T('Geen bord hier? Speel op een demobord')}</button></div></div>`);
   on('#back', back); on('#hand', () => done());
   const open = async d => {
-    const b = $('#open'); b.disabled = true; b.textContent = 'Camera starten';
+    const b = $('#open'); b.disabled = true; b.textContent = T('Camera starten');
     cam ||= new Camera(onCam);
     try { if (d) demo ||= new Demo(); await cam.open(d ? demo : null); if (S?.mode === 'online') { await mic(); sendStream(); } if (screen === 'camask') align(done, true); }
     catch (e) {
-      const m = $('#msg'); if (!m) return; m.hidden = false; b.disabled = false; b.textContent = 'Probeer opnieuw';
-      m.textContent = e.name === 'NotAllowedError' ? 'Je browser blokkeert de camera. Sta camera toe bij de instellingen van deze site.' : e.name === 'NotFoundError' ? 'Geen camera gevonden op dit toestel.' : e.name === 'NoSupport' ? 'Camera werkt alleen via https, in Safari of Chrome.' : 'De camera start niet. Sluit andere apps die hem gebruiken.';
+      const m = $('#msg'); if (!m) return; m.hidden = false; b.disabled = false; b.textContent = T('Probeer opnieuw');
+      m.textContent = e.name === 'NotAllowedError' ? T('Je browser blokkeert de camera. Sta camera toe bij de instellingen van deze site.') : e.name === 'NotFoundError' ? T('Geen camera gevonden op dit toestel.') : e.name === 'NoSupport' ? T('Camera werkt alleen via https, in Safari of Chrome.') : T('De camera start niet. Sluit andere apps die hem gebruiken.');
     }
   };
   on('#open', () => open(false)); on('#demo', () => open(true)); if (demoMode) open(true);
@@ -206,12 +212,12 @@ function cameraScreen(done) {
 function align(done, auto = false) {
   stopTimers(); cam.paused = true; let H = auto ? null : cam.H, manual = !auto && !!H, tries = 0, drag = -1, P, last = null;
   const mm = [[0, 170], [170, 0], [0, -170], [-170, 0]], names = [20, 6, 3, 11];
-  show('camset', `<div class="setup"><div class="stage" id="st"><svg class="over"></svg><div class="bar">${BACK}</div></div><div class="tray"><h2 id="t" role="status"></h2><p class="lead" id="p"></p><button class="btn go" id="ok" hidden>Klopt</button><div class="pair"><button class="btn" id="hand">Zelf uitlijnen</button><button class="btn" id="turn" hidden>Draai cijfers</button><button class="btn" id="skip">Zelf invoeren</button></div></div></div>`);
+  show('camset', `<div class="setup"><div class="stage" id="st"><svg class="over"></svg><div class="bar">${BACK()}</div></div><div class="tray"><h2 id="t" role="status"></h2><p class="lead" id="p"></p><button class="btn go" id="ok" hidden>${T('Klopt')}</button><div class="pair"><button class="btn" id="hand">${T('Zelf uitlijnen')}</button><button class="btn" id="turn" hidden>${T('Draai cijfers')}</button><button class="btn" id="skip">${T('Zelf invoeren')}</button></div></div></div>`);
   const st = $('#st'), svg = $('.over'); st.prepend(cam.video);
   const text = () => {
     $('#ok').hidden = $('#turn').hidden = !manual; $('#hand').hidden = manual;
-    $('#t').textContent = manual ? 'Leg de ring op het bord' : H ? 'Bord gevonden' : 'Bord zoeken';
-    $('#p').textContent = manual ? 'Sleep de punten naar de buitenste ring. De 20 hoort bij de 20.' : H ? 'Je kunt zo gooien.' : tries > 6 ? 'Nog niet gevonden. Zorg voor meer licht en zet het hele bord in beeld.' : 'Richt op het hele bord. De rest gaat vanzelf.';
+    $('#t').textContent = manual ? T('Leg de ring op het bord') : H ? T('Bord gevonden') : T('Bord zoeken');
+    $('#p').textContent = manual ? T('Sleep de punten naar de buitenste ring. De 20 hoort bij de 20.') : H ? T('Je kunt zo gooien.') : tries > 6 ? T('Nog niet gevonden. Zorg voor meer licht en zet het hele bord in beeld.') : T('Richt op het hele bord. De rest gaat vanzelf.');
   };
   const draw = () => {
     P = place(cam.video, st, null); if (!H) { svg.innerHTML = ''; return; }
@@ -252,11 +258,11 @@ function play() {
   const hand = S.hand = !useCam();
   // Overgestapt op zelf invoeren: volle beurt telt, halve beurt voer je opnieuw als totaal in
   if (hand && S.g.cur.length && mine(derive(S.g))) { if (derive(S.g).cur.full) endVisit(S.g); else { S.g.cur = []; S.g.rev++; } doubt = {}; push(); if (derive(S.g).winner >= 0) return ended(); }
-  const bar = `<div class="bar">${BACK}<span class="chip" id="chip" role="status"></span><button class="icon" id="camb" aria-label="${hand ? 'Camera gebruiken' : 'Bord opnieuw uitlijnen'}">${ICON.cam}</button><button class="icon" id="menu" aria-label="Menu">${ICON.menu}</button></div>`;
+  const bar = `<div class="bar">${BACK()}<span class="chip" id="chip" role="status"></span><button class="icon" id="camb" aria-label="${hand ? T('Camera gebruiken') : T('Bord opnieuw uitlijnen')}">${ICON.cam}</button><button class="icon" id="menu" aria-label="Menu">${ICON.menu}</button></div>`;
   if (hand) show('play', `<div class="match hand">${bar}<section class="low"><div class="board" id="tv"></div></section><section class="desk"><div id="stage"></div><div id="call"></div></section></div>`);
   else {
-    show('play', `<div class="match"><section class="top"><div id="stage"></div>${bar}<div id="call"></div><svg class="beds" viewBox="0 0 390 84" role="group" aria-label="Pijlen van deze beurt"><path class="fill" id="under"/></svg></section>
-    <section class="low"><div class="board" id="tv"></div><div class="acts"><button class="btn" id="undo">Herstel</button><button class="btn" id="miss">Mis</button><button class="btn go" id="next">Volgende</button></div></section></div>`);
+    show('play', `<div class="match"><section class="top"><div id="stage"></div>${bar}<div id="call"></div><svg class="beds" viewBox="0 0 390 84" role="group" aria-label="${T('Pijlen van deze beurt')}"><path class="fill" id="under"/></svg></section>
+    <section class="low"><div class="board" id="tv"></div><div class="acts"><button class="btn" id="undo">${T('Herstel')}</button><button class="btn" id="miss">${T('Mis')}</button><button class="btn go" id="next">${T('Volgende')}</button></div></section></div>`);
     $('#under').setAttribute('d', `M-300 88L-300 36L${(195 - 520 * Math.sin(.44)).toFixed(1)} ${(-438 + 520 * Math.cos(.44)).toFixed(1)}A520 520 0 0 0 ${(195 + 520 * Math.sin(.44)).toFixed(1)} ${(-438 + 520 * Math.cos(.44)).toFixed(1)}L690 36V88Z`);
     $('.beds').insertAdjacentHTML('beforeend', beds().map((b, i) => `<g class="bed" data-i="${i}" role="button" tabindex="0"><path d="${b.d}"/><text transform="translate(${b.x.toFixed(1)} ${b.y.toFixed(1)}) rotate(${(-b.a * 57.3).toFixed(1)})">${i + 1}</text></g>`).join(''));
   }
@@ -289,27 +295,27 @@ window.addEventListener('resize', () => { if (screen === 'play') fit(); });
 
 function chips() {
   const c = $('#chip'); if (!c) return; const s = derive(S.g), me = mine(s); let t, k = '';
-  if (S.mode === 'online' && linkState !== 'live') { t = linkState === 'gone' ? 'Je vriend is weg' : linkState === 'lost' ? 'Verbinding weg, ik verbind opnieuw' : 'Wacht op je vriend'; k = 'wait'; }
-  else if (!me) { t = S.mode === 'bot' ? 'Computer gooit' : `${S.g.players[s.turn].name} gooit`; k = 'wait'; }
-  else if (S.hand) t = 'Tik je totaal in';
-  else if (status === 'lost') { t = 'Bord zoeken'; k = 'wait'; } else if (status === 'gone') { t = 'Bord kwijt, richt opnieuw'; k = 'wait'; }
-  else if (s.cur.full) t = 'Haal je pijlen eruit'; else if (status === 'moving') { t = 'Even stil'; k = 'wait'; } else if (status === 'ready') { t = demo && cam.demo ? 'Tik om te gooien' : 'Gooi maar'; k = 'set'; } else { t = 'Camera kijkt'; k = 'wait'; }
+  if (S.mode === 'online' && linkState !== 'live') { t = linkState === 'gone' ? T('Je vriend is weg') : linkState === 'lost' ? T('Verbinding weg, ik verbind opnieuw') : T('Wacht op je vriend'); k = 'wait'; }
+  else if (!me) { t = T('{0} gooit', who(s.turn)); k = 'wait'; }
+  else if (S.hand) t = T('Tik je totaal in');
+  else if (status === 'lost') { t = T('Bord zoeken'); k = 'wait'; } else if (status === 'gone') { t = T('Bord kwijt, richt opnieuw'); k = 'wait'; }
+  else if (s.cur.full) t = T('Haal je pijlen eruit'); else if (status === 'moving') { t = T('Even stil'); k = 'wait'; } else if (status === 'ready') { t = demo && cam.demo ? T('Tik om te gooien') : T('Gooi maar'); k = 'set'; } else { t = T('Camera kijkt'); k = 'wait'; }
   c.textContent = t; c.className = 'chip ' + k;
 }
 function refresh(force) {
   if (screen !== 'play') return; const g = S.g, s = derive(g); if (s.winner >= 0) return ended();
   const me = mine(s), hint = r => { const t = routeText(r, s.left || 3, g.out); return t ? t.join('  ') : ''; };
-  $('#tv').innerHTML = `<div class="head"><span>${g.legs > 1 ? `Eerst tot ${g.legs}, leg ${s.leg}` : `${g.start}, één leg`}</span><span>Legs</span><span>Nog</span></div>` + g.players.map((p, i) => {
-    const q = s.pl[i], now = i === s.turn, sub = now && S.hand && g.cur.length ? g.cur.map(label).join('  ') : now && !s.cur.full ? hint(s.cur.rem) || `Gemiddeld ${q.avg.toFixed(1)}` : now ? (s.cur.bust ? 'Kapot' : `Gegooid ${s.cur.sum}`) : q.last !== null ? `Laatst ${q.last}` : `Gemiddeld ${q.avg.toFixed(1)}`;
-    return `<div class="row ${now ? 'on' : ''}"${now ? ' aria-current="true"' : ''}><div class="who"><b>${esc(p.name)}</b><small>${sub}</small></div><div class="legs">${q.legs}</div><div class="rem">${now ? s.cur.rem : q.rem}</div></div>`;
+  $('#tv').innerHTML = `<div class="head"><span>${g.legs > 1 ? T('Eerst tot {0}, leg {1}', g.legs, s.leg) : T('{0}, één leg', g.start)}</span><span>Legs</span><span>${T('Nog')}</span></div>` + g.players.map((p, i) => {
+    const q = s.pl[i], now = i === s.turn, sub = now && S.hand && g.cur.length ? g.cur.map(name).join('  ') : now && !s.cur.full ? hint(s.cur.rem) || T('Gemiddeld {0}', q.avg.toFixed(1)) : now ? (s.cur.bust ? T('Kapot') : T('Gegooid {0}', s.cur.sum)) : q.last !== null ? T('Laatst {0}', q.last) : T('Gemiddeld {0}', q.avg.toFixed(1));
+    return `<div class="row ${now ? 'on' : ''}"${now ? ' aria-current="true"' : ''}><div class="who"><b>${esc(who(i))}</b><small>${sub}</small></div><div class="legs">${q.legs}</div><div class="rem">${now ? s.cur.rem : q.rem}</div></div>`;
   }).join('');
-  app.querySelectorAll('.bed').forEach((b, i) => { const d = g.cur[i]; b.setAttribute('class', `bed ${d ? 'in' : i === g.cur.length && !s.cur.full ? 'next' : ''} ${d && doubt[i] ? 'doubt' : ''}`); $('text', b).textContent = d ? label(d) : i + 1; b.setAttribute('aria-label', d ? `Pijl ${i + 1}: ${label(d)}, wijzigen` : `Pijl ${i + 1} invoeren`); });
+  app.querySelectorAll('.bed').forEach((b, i) => { const d = g.cur[i]; b.setAttribute('class', `bed ${d ? 'in' : i === g.cur.length && !s.cur.full ? 'next' : ''} ${d && doubt[i] ? 'doubt' : ''}`); $('text', b).textContent = d ? name(d) : i + 1; b.setAttribute('aria-label', d ? T('Pijl {0}: {1}, wijzigen', i + 1, name(d)) : T('Pijl {0} invoeren', i + 1)); });
   if (!S.hand) { $('#undo').disabled = !canUndo(); $('#next').disabled = !me; $('#miss').disabled = !me || s.cur.full; }
   const call = $('#call'), key = s.cur.full ? `${g.visits.length}:${s.cur.sum}:${s.cur.bust}` : '';
   if (call.dataset.k !== key) {
     call.dataset.k = key;
-    call.innerHTML = !key ? '' : s.cur.bust ? '<div class="call bust"><b>Kapot</b></div>' : s.cur.won ? '<div class="call win"><b>Uit!</b></div>' : `<div class="call"><b>${s.cur.sum}</b></div>`;
-    if (key) { const t = s.cur.bust ? 'No score' : s.cur.won ? 'Game shot' : s.cur.sum ? String(s.cur.sum) : 'No score'; say(t); announce(s.cur.bust ? 'Kapot' : s.cur.won ? 'Uit' : `${s.cur.sum} gegooid`); }
+    call.innerHTML = !key ? '' : s.cur.bust ? `<div class="call bust"><b>${T('Kapot')}</b></div>` : s.cur.won ? `<div class="call win"><b>${T('Uit!')}</b></div>` : `<div class="call"><b>${s.cur.sum}</b></div>`;
+    if (key) { const t = s.cur.bust ? 'No score' : s.cur.won ? 'Game shot' : s.cur.sum ? String(s.cur.sum) : 'No score'; say(t); announce(s.cur.bust ? T('Kapot') : s.cur.won ? T('Uit') : T('{0} gegooid', s.cur.sum)); }
   }
   stage(force); chips();
   if (S.mode === 'bot' && !me) botTurn();
@@ -317,14 +323,14 @@ function refresh(force) {
 // Rekenmachine: totaal van de beurt
 function calc() {
   let v = ''; const e = document.createElement('div'); e.className = 'calc';
-  e.innerHTML = `<div class="entry"><button class="btn" data-k="undo">Herstel</button><output aria-live="polite">0</output><p role="alert"></p></div><div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-k="${n}">${n}</button>`).join('')}<button data-k="del" aria-label="Wis cijfer">${ICON.del}</button><button data-k="0">0</button><button data-k="ok" class="ok">OK</button></div>`;
+  e.innerHTML = `<div class="entry"><button class="btn" data-k="undo">${T('Herstel')}</button><output aria-live="polite">0</output><p role="alert"></p></div><div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-k="${n}">${n}</button>`).join('')}<button data-k="del" aria-label="${T('Wis cijfer')}">${ICON.del}</button><button data-k="0">0</button><button data-k="ok" class="ok">OK</button></div>`;
   const out = $('output', e), err = $('p', e), draw = () => { out.textContent = v || '0'; out.classList.toggle('empty', !v); }; draw(); $('[data-k=undo]', e).disabled = !canUndo();
   const enter = used => {
-    const n = +v, s = derive(S.g), rem = s.pl[s.turn].rem, bad = totalError(S.g, n); if (bad) { err.textContent = bad; v = ''; draw(); return; }
-    if (n === rem && !used) { const min = [1, 2, 3].find(k => route(rem, k, S.g.out)); if (min < 3) return sheet('Met welke pijl was je uit?', (b, close) => { const r = document.createElement('div'); r.className = 'seg num'; for (let k = min; k <= 3; k++) { const x = document.createElement('button'); x.textContent = k; x.onclick = () => { close(); enter(k); }; r.append(x); } b.append(r); }, 'menu'); }
+    const n = +v, s = derive(S.g), rem = s.pl[s.turn].rem, bad = totalError(S.g, n); if (bad) { err.textContent = T(...bad); v = ''; draw(); return; }
+    if (n === rem && !used) { const min = [1, 2, 3].find(k => route(rem, k, S.g.out)); if (min < 3) return sheet(T('Met welke pijl was je uit?'), (b, close) => { const r = document.createElement('div'); r.className = 'seg num'; for (let k = min; k <= 3; k++) { const x = document.createElement('button'); x.textContent = k; x.onclick = () => { close(); enter(k); }; r.append(x); } b.append(r); }, 'menu'); }
     const bust = n > rem || (S.g.out === 'double' && rem - n === 1);
-    addTotal(S.g, n, used || 3); say(n === rem ? 'Game shot' : bust || !n ? 'No score' : String(n)); announce(bust ? 'Kapot' : `${n} gegooid`); push(); refresh(true);
-    if (bust && screen === 'play') { const c = $('#call'); c.innerHTML = '<div class="call bust"><b>Kapot</b></div>'; setTimeout(() => { if (c.isConnected && $('.bust', c)) c.innerHTML = ''; }, 1200); }
+    addTotal(S.g, n, used || 3); say(n === rem ? 'Game shot' : bust || !n ? 'No score' : String(n)); announce(bust ? T('Kapot') : T('{0} gegooid', n)); push(); refresh(true);
+    if (bust && screen === 'play') { const c = $('#call'); c.innerHTML = `<div class="call bust"><b>${T('Kapot')}</b></div>`; setTimeout(() => { if (c.isConnected && $('.bust', c)) c.innerHTML = ''; }, 1200); }
   };
   const press = k => { err.textContent = ''; if (k === 'undo') return takeBack(); if (k === 'ok') return enter(); if (k === 'del') v = v.slice(0, -1); else if (v.length < 3) v = String(+(v + k)); draw(); };
   e.addEventListener('click', x => { const b = x.target.closest('[data-k]'); if (b) press(b.dataset.k); }); e.press = press; return e;
@@ -358,7 +364,7 @@ function botTurn() {
 function pad(pick) {
   let m = 1; const e = document.createElement('div'); e.className = 'pad';
   const nums = Array.from({ length: 20 }, (_, i) => 20 - i), rows = [0, 5, 10, 15].map(i => nums.slice(i, i + 5));
-  e.innerHTML = `<div class="seg" role="group">${['Enkel', 'Dubbel', 'Triple'].map((t, i) => `<button data-m="${i + 1}" aria-pressed="${i === 0}">${t}</button>`).join('')}</div><div class="rows">${rows.map(r => `<div class="kr">${r.map(n => `<button data-n="${n}">${n}</button>`).join('')}</div>`).join('')}</div><div class="fin"><button data-s="25,1">25</button><button data-s="25,2">Bull</button><button data-s="0,0">Mis</button></div>`;
+  e.innerHTML = `<div class="seg" role="group">${[T('Enkel'), T('Dubbel'), 'Triple'].map((t, i) => `<button data-m="${i + 1}" aria-pressed="${i === 0}">${t}</button>`).join('')}</div><div class="rows">${rows.map(r => `<div class="kr">${r.map(n => `<button data-n="${n}">${n}</button>`).join('')}</div>`).join('')}</div><div class="fin"><button data-s="25,1">25</button><button data-s="25,2">Bull</button><button data-s="0,0">${T('Mis')}</button></div>`;
   const set = v => { m = v; e.querySelectorAll('[data-m]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.m === m)); };
   e.addEventListener('click', x => { const b = x.target.closest('button'); if (!b) return; if (b.dataset.m) return set(+b.dataset.m); if (b.dataset.n) { const k = m; set(1); pick(dart(+b.dataset.n, k)); } else { const [n, k] = b.dataset.s.split(',').map(Number); set(1); pick(dart(n, k)); } });
   return e;
@@ -367,31 +373,31 @@ function sheet(title, fill, cls = '') {
   const s = document.createElement('div'), back = document.activeElement; s.className = 'sheet'; s.innerHTML = `<div class="in ${cls}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h2>${esc(title)}</h2></div>`;
   const close = () => { s.remove(); document.removeEventListener('keydown', key); back?.focus?.({ preventScroll: true }); }, key = e => { if (e.key === 'Escape') close(); };
   s.addEventListener('click', e => { if (e.target === s) close(); }); document.addEventListener('keydown', key);
-  const box = $('.in', s); fill(box, close); const c = document.createElement('button'); c.className = 'btn bare shut'; c.textContent = 'Sluiten'; c.onclick = close; box.append(c); app.append(s); $('button', box).focus({ preventScroll: true });
+  const box = $('.in', s); fill(box, close); const c = document.createElement('button'); c.className = 'btn bare shut'; c.textContent = T('Sluiten'); c.onclick = close; box.append(c); app.append(s); $('button', box).focus({ preventScroll: true });
 }
 function fixDart(i) {
   const s = derive(S.g); if (!mine(s) || i > S.g.cur.length || (i === S.g.cur.length && s.cur.full)) return; stopTimers();
-  sheet(`Pijl ${i + 1}`, (b, close) => b.append(pad(d => { close(); if (setDart(S.g, i, d)) { doubt[i] = false; changed(); } })));
+  sheet(T('Pijl {0}', i + 1), (b, close) => b.append(pad(d => { close(); if (setDart(S.g, i, d)) { doubt[i] = false; changed(); } })));
 }
 function menu() {
-  sheet('Wedstrijd', (b, close) => {
+  sheet(T('Wedstrijd'), (b, close) => {
     const add = (t, f) => { const x = document.createElement('button'); x.className = 'btn'; x.textContent = t; x.onclick = () => { close(); f(); }; b.append(x); };
-    add(prefs.voice ? 'Omroeper uit' : 'Omroeper aan', () => { prefs.voice = !prefs.voice; save(); });
-    if (!S.hand) add('Zelf invoeren', () => { cam.stop(); sendStream(); sendView(); play(); });
-    if (micTrack) add(micTrack.enabled ? 'Microfoon uit' : 'Microfoon aan', () => { micTrack.enabled = !micTrack.enabled; });
-    if (cam?.stream && !cam.demo) add('Andere camera', async () => { await cam.other(); try { await cam.open(); sendStream(); align(play, true); } catch { cameraScreen(play); } });
-    if (S.mode === 'online') add('Deel de link opnieuw', async () => { const url = inviteUrl(S.code); try { await (navigator.share ? navigator.share({ title: 'Tops darts', url }) : navigator.clipboard.writeText(url)); } catch { /* geannuleerd */ } });
-    add('Stop deze wedstrijd', () => { store.del('match'); home(); });
+    add(prefs.voice ? T('Omroeper uit') : T('Omroeper aan'), () => { prefs.voice = !prefs.voice; save(); });
+    if (!S.hand) add(T('Zelf invoeren'), () => { cam.stop(); sendStream(); sendView(); play(); });
+    if (micTrack) add(micTrack.enabled ? T('Microfoon uit') : T('Microfoon aan'), () => { micTrack.enabled = !micTrack.enabled; });
+    if (cam?.stream && !cam.demo) add(T('Andere camera'), async () => { await cam.other(); try { await cam.open(); sendStream(); align(play, true); } catch { cameraScreen(play); } });
+    if (S.mode === 'online') add(T('Deel de link opnieuw'), async () => { const url = inviteUrl(S.code); try { await (navigator.share ? navigator.share({ title: 'Tops darts', url }) : navigator.clipboard.writeText(url)); } catch { /* geannuleerd */ } });
+    add(T('Stop deze wedstrijd'), () => { store.del('match'); home(); });
   }, 'menu');
 }
 
 /* ---------- Uitslag ---------- */
 function ended() {
-  if (screen === 'end') return; stopTimers(); const g = S.g, s = derive(g), w = s.winner; store.del('match'); say(`Game shot, and the match, ${g.players[w].name}`);
+  if (screen === 'end') return; stopTimers(); const g = S.g, s = derive(g), w = s.winner; store.del('match'); say(`Game shot, and the match, ${who(w)}`);
   const row = (t, f) => `<tr><td>${t}</td>${s.pl.map(p => `<td>${f(p)}</td>`).join('')}</tr>`;
-  show('end', `<div class="page"><div class="brand">${mark()}<span>Tops</span></div><div class="result">${s.pl[0].legs}-${s.pl[1].legs}</div><h1>${esc(g.players[w].name)} wint</h1>
-    <table class="stats wide"><thead><tr><th><span class="sr">Onderdeel</span></th>${g.players.map(p => `<th>${esc(p.name)}</th>`).join('')}</tr></thead><tbody>${row('Gemiddelde', p => p.avg.toFixed(1))}${row('Hoogste beurt', p => p.best)}${row('Hoogste uitgooi', p => p.finish || '0')}${row('180', p => p.max)}${row('Pijlen', p => p.darts)}</tbody></table>
-    <div class="end">${S.mode === 'online' && S.me === 1 ? '<p class="note">Je vriend start de revanche.</p>' : '<button class="btn go" id="again">Revanche</button>'}<button class="btn" id="home">Naar start</button></div></div>`);
+  show('end', `<div class="page"><div class="brand">${mark()}<span>Tops</span></div><div class="result">${s.pl[0].legs}-${s.pl[1].legs}</div><h1>${esc(T('{0} wint', who(w)))}</h1>
+    <table class="stats wide"><thead><tr><th><span class="sr">${T('Onderdeel')}</span></th>${g.players.map((p, i) => `<th>${esc(who(i))}</th>`).join('')}</tr></thead><tbody>${row(T('Gemiddelde'), p => p.avg.toFixed(1))}${row(T('Hoogste beurt'), p => p.best)}${row(T('Hoogste uitgooi'), p => p.finish || '0')}${row('180', p => p.max)}${row(T('Pijlen'), p => p.darts)}</tbody></table>
+    <div class="end">${S.mode === 'online' && S.me === 1 ? `<p class="note">${T('Je vriend start de revanche.')}</p>` : `<button class="btn go" id="again">${T('Revanche')}</button>`}<button class="btn" id="home">${T('Naar start')}</button></div></div>`);
   on('#home', home); on('#again', () => { S.g = { ...newGame({ ...g }), first: g.first ? 0 : 1, rev: g.rev + 1 }; push(); play(); });
 }
 function leave() {

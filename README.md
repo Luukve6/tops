@@ -6,7 +6,7 @@ Gratis darts-webapp. Statische bestanden, geen eigen server, geen buildstap.
 - `js/net.js`: telefoon-naar-telefoon via WebRTC; PeerJS brengt het eerste contact tot stand
 - `?demo` achter het adres: nagebootste camera
 
-Lokaal: `python3 -m http.server 4173`. Tests: `test/run.sh`, `node test/rules.test.js`, `node test/bot.test.js`.
+Lokaal: `python3 -m http.server 4173`. Tests: `test/run.sh`, `node test/rules.test.js`, `node test/bot.test.js`, `node test/i18n.test.js`.
 
 Camera werkt alleen via https (of localhost).
 

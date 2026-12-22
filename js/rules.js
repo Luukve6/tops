@@ -37,9 +37,9 @@ export function addDart(g, d) { if (derive(g).cur.full) return false; g.cur.push
 const NEVER = [163, 166, 169, 172, 173, 175, 176, 178, 179];
 export function totalError(g, v) {
   const s = derive(g), rem = s.pl[s.turn].rem;
-  if (!Number.isInteger(v) || v < 0 || v > 180) return 'Hoogste beurt is 180';
-  if (NEVER.includes(v)) return `${v} kan niet met drie pijlen`;
-  if (v === rem && !route(rem, 3, g.out)) return `${v} uitgooien kan niet`;
+  if (!Number.isInteger(v) || v < 0 || v > 180) return ['Hoogste beurt is 180'];
+  if (NEVER.includes(v)) return ['{0} kan niet met drie pijlen', v];
+  if (v === rem && !route(rem, 3, g.out)) return ['{0} uitgooien kan niet', v];
   return '';
 }
 export function addTotal(g, v, used = 3) {
