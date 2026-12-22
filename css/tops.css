@@ -89,6 +89,9 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 .over .grip { fill: var(--sky); stroke: var(--ink); stroke-width: 3; cursor: grab; } .over .hit { fill: transparent; cursor: grab; }
 .over text { font: 400 22px var(--num); fill: var(--bone); text-anchor: middle; paint-order: stroke; stroke: var(--ink); stroke-width: 5px; }
 .over .twenty { fill: var(--sky); fill-opacity: .4; stroke: var(--sky); stroke-width: 3; } .over text.big { font-size: 34px; fill: var(--sky); }
+/* Zoomknoppen onderin het camerabeeld */
+.zoom { position: absolute; z-index: 3; left: 50%; bottom: 10px; transform: translateX(-50%); display: flex; align-items: center; background: var(--panel); } .zoom[hidden] { display: none; }
+.zoom .icon { width: 48px; height: 44px; } .zoom output { min-width: 52px; text-align: center; font-weight: 600; font-size: 15px; font-variant-numeric: tabular-nums; } .zoom .icon:disabled { color: var(--mute); cursor: default; } .zoom .icon:disabled::before { background: transparent; }
 /* Op het levende beeld: de 20 en wat de app per pijl telt */
 .stage > svg.marks { pointer-events: none; } .marks .n20 { font-size: 18px; fill: var(--sky); } .marks path { stroke: var(--bone); stroke-width: 2; } .marks circle { fill: none; stroke: var(--bone); stroke-width: 2; } .marks rect { fill: var(--bone); } .marks g text { font-size: 19px; fill: var(--ink); stroke: none; }
 .marks .doubt rect { fill: var(--warn); } .marks .doubt :is(path, circle) { stroke: var(--warn); }

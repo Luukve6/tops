@@ -5,7 +5,8 @@ import { newGame, derive, addDart, setDart, endVisit, undo, routeText, route, ad
 import { throwDart, rank, oldLevel, LEVELS } from './bot.js';
 import { Camera, place } from './camera.js';
 import { RemoteCam, CamSender } from './remote.js';
-import { party } from './party.js';
+import { party, api } from './party.js';
+import { FOUND } from './vision.js';
 import * as voice from './voice.js';
 import { sayable } from './names.js';
 import { Demo } from './demo.js';
@@ -246,7 +247,7 @@ function recalibrate() {
   };
   later(step, 600);
 }
-const OK = 1.15; // minimale zekerheid van de bordherkenning
+const OK = FOUND; // minimale zekerheid van de bordherkenning
 function cameraScreen(done) {
   const back = () => { stopTimers(); if (S?.g && derive(S.g).winner < 0 && (S.g.rev || S.mode === 'online') && S.met !== false) return play(); home(); };
   if (cam?.stream) return align(done, true);
@@ -303,8 +304,8 @@ function camJoin(code) {
   });
 }
 function filming() {
-  show('filming', `<div class="setup"><div class="stage" id="st"><div class="bar">${BACK()}</div></div><div class="tray"><h2 id="t" role="status"></h2><p class="lead" id="p"></p></div></div>`);
-  $('#st').prepend(cam.video); cam.video.play().catch(() => {}); const lay = () => { if (screen === 'filming' && cam) place(cam.video, $('#st'), [.5, .5, 1, 1], 0, 44); }; cam.video.onresize = lay; window.addEventListener('resize', lay); lay();
+  show('filming', `<div class="setup"><div class="stage" id="st"><div class="bar">${BACK()}</div>${cam.lens ? ZOOM() : ''}</div><div class="tray"><h2 id="t" role="status"></h2><p class="lead" id="p"></p></div></div>`);
+  $('#st').prepend(cam.video); cam.video.play().catch(() => {}); const lay = () => { if (screen === 'filming' && cam) place(cam.video, $('#st'), [.5, .5, 1, 1], 0, 44); }; cam.video.onresize = lay; window.addEventListener('resize', lay); lay(); if (cam.lens) zoomer($('#st'), done => { if (done) { cam.look = { z: cam.hard, x: .5, y: .5 }; if (cam.H) { cam.H = null; cam.tracker.H = null; sender?.event({ type: 'moved' }); } } });
   on('#back', () => { history.replaceState(null, '', location.pathname + location.search); home(); }); camState(sender.state); keepAwake();
 }
 function camState(st) {
@@ -314,21 +315,44 @@ function camState(st) {
 }
 const camError = e => e.name === 'NotAllowedError' ? T('Camera is geblokkeerd. Sta hem toe in je browser.') : e.name === 'NotFoundError' ? T('Geen camera gevonden.') : e.name === 'NoSupport' ? T('Open de site in Safari of Chrome.') : T('Camera start niet. Sluit andere apps.');
 
+// Zoomen op het camerabeeld: knijpen, scrollen of de knoppen; slepen schuift. change(true) = klaar met bewegen
+const ZOOM = () => `<div class="zoom" role="group" aria-label="${T('Zoom')}"><button class="icon" data-z="-1" aria-label="${T('Uitzoomen')}">${ICON.minus}</button><output>1×</output><button class="icon" data-z="1" aria-label="${T('Inzoomen')}">${ICON.plus}</button></div>`;
+function zoomer(st, change, busy = () => false) {
+  const el = $('.zoom', st), out = $('output', el), at = new Map(); let gap = 0, from = 1, wait = 0;
+  const show = () => { out.textContent = (Math.round(cam.look.z * 10) / 10).toLocaleString(lang === 'nl' ? 'nl' : 'en') + '×'; $('[data-z="-1"]', el).disabled = cam.look.z <= 1.01; $('[data-z="1"]', el).disabled = cam.look.z >= 7.99; };
+  const set = z => { cam.look.z = Math.min(8, Math.max(1, z)); if (cam.look.z < 1.02) cam.look = { z: 1, x: .5, y: .5 }; show(); change(false); clearTimeout(wait); wait = setTimeout(async () => { if (!st.isConnected || !cam) return; await cam.setHard(busy() === 'ring' ? cam.hard : cam.look.z); if (st.isConnected && cam) change(true); }, 220); };
+  el.addEventListener('click', e => { const b = e.target.closest('[data-z]'); if (b) set(cam.look.z * (b.dataset.z > 0 ? 1.4 : 1 / 1.4)); });
+  st.addEventListener('wheel', e => { if (busy() === true) return; e.preventDefault(); set(cam.look.z * Math.exp(-e.deltaY * (e.ctrlKey ? .012 : .003))); }, { passive: false });
+  const dist = () => { const [a, b] = [...at.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+  st.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; at.set(e.pointerId, [e.clientX, e.clientY]); if (at.size === 2) { gap = dist(); from = cam.look.z; } });
+  window.addEventListener('pointermove', function move(e) {
+    if (!st.isConnected) return window.removeEventListener('pointermove', move); const p = at.get(e.pointerId); if (!p || busy() === true) return; at.set(e.pointerId, [e.clientX, e.clientY]);
+    if (at.size === 2) return set(from * dist() / Math.max(20, gap)); if (at.size > 2 || busy() === 'grip') return;
+    const [x, y, k] = cam.area(); if (k > .99) return; const s = +(/scale\(([\d.]+)/.exec(cam.video.style.transform) || [0, 1])[1]; cam.look.x = x - (e.clientX - p[0]) / s / cam.video.videoWidth; cam.look.y = y - (e.clientY - p[1]) / s / cam.video.videoHeight; [cam.look.x, cam.look.y] = cam.area(); set(cam.look.z);
+  });
+  for (const n of ['pointerup', 'pointercancel']) window.addEventListener(n, function up(e) { if (!st.isConnected) return window.removeEventListener(n, up); at.delete(e.pointerId); });
+  show(); return { el, many: () => at.size > 1 };
+}
 // auto: zodra het bord twee keer op dezelfde plek is gevonden, begint het spel vanzelf
 function align(done, auto = false, again = false) { // again: vanuit het spel, terug houdt de oude stand
-  stopTimers(); cam.paused = true; let H = auto ? null : cam.H, manual = false, tap = false, tries = 0, drag = -1, P, last = null;
+  stopTimers(); cam.paused = true; let H = auto ? null : cam.H, manual = false, tap = false, tries = 0, drag = -1, P, last = null, zoom; const hard0 = cam.hard;
   const mm = [[0, 170], [170, 0], [0, -170], [-170, 0]], names = [20, 6, 3, 11];
-  show('camset', `<div class="setup"><div class="stage" id="st"><svg class="over"></svg><div class="bar">${BACK()}</div></div><div class="tray"><h2 id="t" role="status"></h2><p class="lead" id="p"></p><div class="pair" id="yes" hidden><button class="btn go" id="ok">${T('Ja')}</button><button class="btn" id="no">${T('Nee')}</button></div><div class="pair" id="more"><button class="btn" id="hand">${T('Zelf richten')}</button><button class="btn" id="skip">${T('Zelf tellen')}</button></div></div></div>`);
+  show('camset', `<div class="setup"><div class="stage" id="st"><svg class="over"></svg><div class="bar">${BACK()}</div>${ZOOM()}</div><div class="tray"><h2 id="t" role="status"></h2><p class="lead" id="p"></p><div class="pair" id="yes" hidden><button class="btn go" id="ok">${T('Ja')}</button><button class="btn" id="no">${T('Nee')}</button></div><div class="pair" id="more"><button class="btn" id="hand">${T('Zelf richten')}</button><button class="btn" id="skip">${T('Zelf tellen')}</button></div></div></div>`);
   const st = $('#st'), svg = $('.over'); st.prepend(cam.video); cam.video.play().catch(() => {});
   // Stappen: bord zoeken, dan "Klopt de 20?". Kon de app de cijfers niet lezen of zeg je nee, dan tik je zelf op de 20.
   const text = () => {
-    $('#yes').hidden = !H || tap; $('#more').hidden = !!H && !tap && !manual; $('#hand').hidden = manual;
+    $('#yes').hidden = !H || tap; $('#more').hidden = !!H && !tap && !manual; $('#hand').hidden = manual; if (zoom) zoom.el.hidden = !!H && !manual;
     $('#t').textContent = !H ? T('Bord zoeken') : tap ? T('Tik op de 20') : manual ? T('Zet de ring op het bord') : T('Klopt de 20?');
-    $('#p').textContent = !H ? (tries > 6 ? T('Niet gevonden. Meer licht, hele bord in beeld.') : T('Hele bord in beeld.')) : tap ? T('Tik in beeld op het vak van de 20.') : manual ? T('Sleep de punten naar de rand, 20 op 20.') : T('Het blauwe vak moet op de 20 liggen.');
+    $('#p').textContent = !H ? (tries > 6 ? T('Niet gevonden. Zoom in op het bord of doe een lamp aan.') : T('Hele bord in beeld.')) : tap ? T('Tik in beeld op het vak van de 20.') : manual ? T('Sleep de punten naar de rand, 20 op 20.') : T('Het blauwe vak moet op de 20 liggen.') + ' ' + advice();
+  };
+  // Wat er beter kan aan de plek van de camera
+  const advice = () => {
+    const c = project(H, 0, 0), rim = Array.from({ length: 24 }, (_, i) => { const p = project(H, Math.sin(i * Math.PI / 12) * 170, Math.cos(i * Math.PI / 12) * 170); return Math.hypot(p[0] - c[0], p[1] - c[1]); }), hi = Math.max(...rim), lo = Math.min(...rim);
+    return hi < cam.video.videoWidth * .07 ? T('Tip: zet hem dichterbij.') : lo / hi > .93 ? T('Tip: zet hem schuiner, dan ziet hij de punt.') : '';
   };
   const draw = () => {
     const V = cam.video, b = H && !manual && bounds(H, 235), W = V.videoWidth || 16, L = V.videoHeight || 9; // hele beeld, en zodra het bord er is: het hele bord
-    P = place(V, st, b ? [(b.x0 + b.x1) / 2 / W, (b.y0 + b.y1) / 2 / L, (b.x1 - b.x0) / W, (b.y1 - b.y0) / L] : [.5, .5, 1, 1], 0, manual ? 0 : 44); if (!H) { svg.innerHTML = ''; return; }
+    P = place(V, st, b ? [(b.x0 + b.x1) / 2 / W, (b.y0 + b.y1) / 2 / L, (b.x1 - b.x0) / W, (b.y1 - b.y0) / L] : cam.area(), 0, manual ? 0 : 44); if (!H) { svg.innerHTML = ''; return; }
     const q = (x, y) => { const [u, v] = project(H, x, y); return [u * P.s + P.x, v * P.s + P.y]; };
     const ring = (r, c) => `<polygon class="ring ${c}" points="${Array.from({ length: 60 }, (_, i) => q(Math.sin(i * Math.PI / 30) * r, Math.cos(i * Math.PI / 30) * r).map(n => n.toFixed(1)).join()).join(' ')}"/>`;
     // Vak van de 20 als vlak, zodat je in een oogopslag ziet of hij goed staat
@@ -340,21 +364,23 @@ function align(done, auto = false, again = false) { // again: vanuit het spel, t
   const look = () => {
     if (screen !== 'camset' || manual) return;
     const ok = cam.find() > OK; tries++;
-    if (ok && last && same(last, cam.found)) { H = cam.found; tap = !cam.sure; text(); draw(); if (!tap) later(use, 4000); return; }
+    if (ok && last && same(last, cam.found)) { H = cam.found; text(); draw(); if (cam.sure) later(use, 4000); return; } // cijfers niet gelezen: dan wacht hij op Ja
     last = ok ? cam.found : null; text(); later(look, ok ? 250 : 600);
   };
   const pts = () => mm.map(p => project(H, ...p));
-  svg.addEventListener('pointerdown', e => { const i = e.target.dataset.i; if (tap && H) { // dichtstbijzijnde vak met de kleur van de 20
+  svg.addEventListener('click', e => { if (tap && H) { // dichtstbijzijnde vak met de kleur van de 20
       const b = st.getBoundingClientRect(), [x, y] = unproject(H, (e.clientX - b.left - P.x) / P.s, (e.clientY - b.top - P.y) / P.s); if (Math.hypot(x, y) < 20) return;
-      const step = manual ? 1 : 2; H = turn(H, Math.round(Math.atan2(x, y) / (Math.PI / 10) / step) * step); tap = false; text(); draw(); return; }
-    if (i === undefined) return; drag = +i; svg.setPointerCapture(e.pointerId); });
+      const step = manual ? 1 : 2; H = turn(H, Math.round(Math.atan2(x, y) / (Math.PI / 10) / step) * step); tap = false; text(); draw(); } });
+  svg.addEventListener('pointerdown', e => { const i = e.target.dataset.i; if (i === undefined || tap || zoom.many()) return; drag = +i; svg.setPointerCapture(e.pointerId); });
   svg.addEventListener('pointermove', e => { if (drag < 0) return; const b = st.getBoundingClientRect(), q = pts(); q[drag] = [(e.clientX - b.left - P.x) / P.s, (e.clientY - b.top - P.y) / P.s]; const G = fromPoints(mm, q); if (G) { H = G; draw(); } });
   for (const n of ['pointerup', 'pointercancel']) svg.addEventListener(n, () => { drag = -1; });
-  on('#hand', () => { stopTimers(); manual = true; tap = false; if (!H) { const { videoWidth: w, videoHeight: h } = cam.video, r = Math.min(w, h) * .33; H = [r, 0, w / 2, 0, -r, h / 2, 0, 0]; } text(); draw(); });
+  on('#hand', () => { stopTimers(); manual = true; tap = false; if (!H) { const { videoWidth: w, videoHeight: h } = cam.video, [x, y, k] = cam.area(), r = Math.min(w, h) * .33 * k; H = [r, 0, w * x, 0, -r, h * y, 0, 0]; } text(); draw(); });
   on('#no', () => { stopTimers(); tap = true; text(); draw(); });
   const out = () => { stopTimers(); cam.paused = false; sendView(); done(); };
   const use = () => { if (screen !== 'camset' || !H) return; cam.setBoard(H); status = ''; out(); };
-  on('#ok', use); on('#back', () => { if (cam.H && (again || !auto)) return out(); cam.stop(); sendStream(); S?.g?.rev || S?.mode === 'online' ? out() : home(); }); on('#skip', () => { cam.stop(); sendStream(); out(); });
+  on('#ok', use); on('#back', () => { if (cam.H && (again || !auto)) { cam.setHard(hard0); return out(); } cam.stop(); sendStream(); S?.g?.rev || S?.mode === 'online' ? out() : home(); }); on('#skip', () => { cam.stop(); sendStream(); out(); });
+  // Andere zoom: opnieuw zoeken in het nieuwe beeld. Bij zelf richten blijft de ring staan.
+  zoom = zoomer(st, done => { if (screen !== 'camset') return; if (manual) return draw(); if (H) return; last = null; draw(); if (done) { tries = 0; stopTimers(); text(); later(look, 200); } }, () => H && !manual ? true : drag >= 0 ? 'grip' : manual ? 'ring' : false);
   text(); draw(); if (!manual) later(look, 250);
 }
 
@@ -442,6 +468,7 @@ function chips() {
 }
 function refresh(force) {
   if (screen !== 'play') return; callOut(); const g = S.g, s = derive(g); if (s.winner >= 0) return ended();
+  if (prefs.party && s.pl.some(p => p.rem <= 170)) api().catch(() => {}); // winmuziek klaarzetten
   const me = mine(s), hint = r => { const t = routeText(r, s.left || 3, g.out); return t ? t.join('  ') : ''; };
   $('#tv').innerHTML = `<div class="head"><span>${g.legs > 1 ? T('Leg {1}, tot {0}', g.legs, s.leg) : g.start}</span><span>Legs</span><span>${T('Nog')}</span></div>` + g.players.map((p, i) => {
     const q = s.pl[i], now = i === s.turn, avg = T('Gemiddeld {0}', q.avg.toFixed(1));
@@ -568,7 +595,7 @@ function ended() {
   show('end', `<div class="page"><div class="brand">${mark()}<span>Tops</span></div><div class="result">${s.pl[0].legs}-${s.pl[1].legs}</div><h1>${esc(w === S.me && S.mode !== 'local' ? T('Jij wint') : T('{0} wint', who(w)))}</h1>
     <table class="stats wide"><thead><tr><th><span class="sr">${T('Onderdeel')}</span></th>${g.players.map((p, i) => `<th>${esc(who(i))}</th>`).join('')}</tr></thead><tbody>${row(T('Gemiddelde'), p => p.avg.toFixed(1))}${row(T('Beste beurt'), p => p.best)}${row(T('Beste uitgooi'), p => p.finish || '0')}${row('180', p => p.max)}${row(T('Pijlen'), p => p.darts)}</tbody></table>
     <div class="end">${S.mode === 'online' && S.me === 1 ? `<p class="note">${T('Wacht op je vriend')}</p>` : `<button class="btn go" id="again">${T('Nog een keer')}</button>`}<button class="btn" id="home">${T('Stoppen')}</button></div></div>${prefs.party ? `<div class="party" role="group" aria-label="${T('Winmuziek')}"><div class="tube"><div></div></div><div class="song"><p><b>Chase the Sun</b><small>The Darts Anthem</small></p><button class="icon go" id="tune"></button><button class="icon" id="fold" aria-expanded="false" aria-label="${T('Video groter')}">${ICON.up}</button><button class="icon" id="hush" aria-label="${T('Muziek stoppen')}">${ICON.shut}</button></div></div>` : ''}`);
-  if (prefs.party) later(function wait(n = 0) { if (screen !== 'end') return; if (talkingNow() && !(n > 40)) return void later(() => wait((n || 0) + 1), 200); stopParty = party($('.tube'), $('#tune'), { play: [ICON.play, T('Speel Chase the Sun')], pause: [ICON.pause, T('Pauze')] }); }, 300);
+  if (prefs.party) stopParty = party($('.tube'), $('#tune'), { play: [ICON.play, T('Speel Chase the Sun')], pause: [ICON.pause, T('Pauze')] }, talkingNow);
   on('#fold', e => { const big = $('.party').classList.toggle('big'); e.setAttribute('aria-expanded', big); e.setAttribute('aria-label', big ? T('Video kleiner') : T('Video groter')); });
   on('#hush', () => { stopTimers(); stopParty?.(); stopParty = null; $('.party').remove(); });
   on('#home', home); on('#again', () => { S.g = { ...newGame({ ...g }), first: g.first ? 0 : 1, rev: g.rev + 1 }; push(); play(); });

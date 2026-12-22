@@ -8,7 +8,7 @@ export class Camera {
     this.on = on; this.video = Object.assign(document.createElement('video'), { muted: true, playsInline: true, autoplay: true });
     this.video.setAttribute('playsinline', ''); this.video.setAttribute('muted', '');
     this.tracker = new Tracker(); this.c = document.createElement('canvas'); this.x = this.c.getContext('2d', { willReadFrequently: true });
-    this.facing = 'environment'; this.H = null; this.paused = false;
+    this.facing = 'environment'; this.H = null; this.paused = false; this.hard = 1; this.look = { z: 1, x: .5, y: .5 };
   }
   get ready() { return !!this.stream && this.video.videoWidth > 0; }
   async open(demo) {
@@ -19,6 +19,7 @@ export class Camera {
       this.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { ...(this.device ? { deviceId: { exact: this.device } } : { facingMode: { ideal: this.facing } }), width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 24, max: 30 } } });
       this.stream.getVideoTracks()[0].addEventListener('ended', () => { if (this.stream) this.on({ type: 'lost' }); });
     }
+    this.hard = 1; this.look = { z: 1, x: .5, y: .5 };
     this.video.srcObject = this.stream; await this.video.play().catch(() => {});
     for (let i = 0; i < 60 && !this.video.videoWidth; i++) await new Promise(r => setTimeout(r, 50));
     this.size = [this.video.videoWidth, this.video.videoHeight];
@@ -34,20 +35,28 @@ export class Camera {
     clearInterval(this.timer); const s = this.stream; this.stream = null; this.H = null; this.tracker.H = null;
     if (s && !this.demo) s.getTracks().forEach(t => t.stop()); this.video.srcObject = null;
   }
-  // Zoek het bord in het hele beeld. Geeft de zekerheid terug. keep: staat de camera nog bijna hetzelfde, dan blijft de 20 waar hij was.
+  // Zoom: eerst met de lens van het toestel als dat kan (echt scherper), de rest is een uitsnede. look: { z: hele zoom, x, y: midden }
+  get lens() { const c = this.demo ? null : this.stream?.getVideoTracks()[0]?.getCapabilities?.().zoom; return c && c.max > 1 ? c : null; }
+  async setHard(z) {
+    const c = this.lens; if (!c) return; const want = Math.min(c.max, Math.max(1, z)); if (Math.abs(want - this.hard) < .02) return;
+    try { await this.stream.getVideoTracks()[0].applyConstraints({ advanced: [{ zoom: want }] }); this.hard = want; } catch { /* toestel weigert: dan alleen de uitsnede */ }
+  }
+  // Deel van het beeld waar we nu naar kijken, als fractie: [midden x, midden y, breedte, hoogte]
+  area() { const k = Math.min(1, this.hard / this.look.z), c = v => Math.min(1 - k / 2, Math.max(k / 2, v)); return [c(this.look.x), c(this.look.y), k, k]; }
+  // Zoek het bord in het beeld, of in het stuk waarop is ingezoomd. Geeft de zekerheid terug. keep: staat de camera nog bijna hetzelfde, dan blijft de 20 waar hij was.
   find(keep) {
     if (!this.ready) return 0;
-    const { videoWidth: w, videoHeight: h } = this.video, k = Math.min(1, 960 / Math.max(w, h)), W = Math.round(w * k), H = Math.round(h * k);
-    this.c.width = W; this.c.height = H; this.x.drawImage(this.video, 0, 0, W, H);
+    const { videoWidth: w, videoHeight: h } = this.video, [cx, cy, part] = keep && this.H ? [.5, .5, 1] : this.area(), X = (cx - part / 2) * w, Y = (cy - part / 2) * h, k = Math.min(1, 960 / Math.max(w, h) / part), W = Math.round(w * part * k), H = Math.round(h * part * k);
+    this.c.width = W; this.c.height = H; this.x.drawImage(this.video, X, Y, w * part, h * part, 0, 0, W, H);
     const r = calibrate(this.x.getImageData(0, 0, W, H).data, W, H, keep && this.H ? remap(this.H, 0, 0, k) : undefined); if (!r) return 0;
-    this.found = remap(r.H, 0, 0, 1 / k); this.sure = r.turned; return r.conf;
+    this.found = remap(remap(r.H, 0, 0, 1 / k), -X, -Y, 1); this.sure = r.turned; return r.conf;
   }
   // H in videopixels
   setBoard(H) {
     const { videoWidth: w, videoHeight: h } = this.video, b = bounds(H, 240), s = Math.min(1.5, WORK / Math.max(b.x1 - b.x0, b.y1 - b.y0));
     this.H = H; this.size = [w, h];
     this.crop = { x: b.x0, y: b.y0, w: b.x1 - b.x0, h: b.y1 - b.y0, s, W: Math.round((b.x1 - b.x0) * s), H: Math.round((b.y1 - b.y0) * s) };
-    this.tracker.setBoard(remap(H, b.x0, b.y0, s), this.crop.W, this.crop.H, { cx: (w / 2 - b.x0) * s, cy: (h / 2 - b.y0) * s, f: .85 * Math.max(w, h) * s });
+    this.tracker.setBoard(remap(H, b.x0, b.y0, s), this.crop.W, this.crop.H, { cx: (w / 2 - b.x0) * s, cy: (h / 2 - b.y0) * s, f: .85 * Math.max(w, h) * s * this.hard });
   }
   tick() {
     if (!this.ready || document.hidden || this.paused) return;

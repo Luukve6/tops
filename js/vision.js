@@ -1,88 +1,28 @@
 // Pijlherkenning. Alles draait op het toestel zelf, zonder model of server.
-// 1. calibrate(): zoekt het bord via het rood/groene ringpatroon.
+// 1. calibrate(): find.js zoekt het bord, hier wordt het op de pixel nauwkeurig gelegd.
 //    De cijferring (numbers.js) bepaalt aan welke kant de 20 zit.
 // 2. diff():      vergelijkt met het beeld van vóór de worp; pijl.js legt daar een 3D-pijl op en geeft een kans per vak.
 // 3. Tracker:     bewaakt de videostroom en meldt pijl, verwijderd, leeg of verschoven.
 import { R, project, unproject } from './board.js';
 import { fitDart } from './pijl.js';
+import { findBoard, planes, parts } from './find.js';
 import { readNumbers, turn } from './numbers.js';
+import { anchor, align, warp, shift, reach, lightmap } from './steady.js';
 
 const RAD = Math.PI / 180;
 
 /* ---------- Kalibratie ---------- */
 
-function signals(px, w, h, step) {
-  const W = Math.floor(w / step), H = Math.floor(h / step), rg = new Float32Array(W * H), lu = new Float32Array(W * H);
-  const s = Math.max(1, Math.floor(step)), skip = s > 3 ? 2 : 1; const near = (x, m) => Math.max(0, Math.min(m - s, Math.round((x + .5) * step - s / 2)));
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    let r = 0, g = 0, b = 0, n = 0; const X = near(x, w), Y = near(y, h); // midden van het blokje precies op het midden van de cel
-    for (let j = 0; j < s; j += skip) for (let i = 0; i < s; i += skip) { const k = ((Y + j) * w + X + i) * 4; r += px[k]; g += px[k + 1]; b += px[k + 2]; n++; }
-    r /= n; g /= n; b /= n;
-    // Licht wegdelen; de drempel haalt crème en houtkleur grotendeels weg.
-    let c = (r - g) / (r + g + b + 40); const m = Math.abs(c) - .035;
-    c = m > 0 ? Math.sign(c) * Math.min(1, m / .16) : 0;
-    rg[y * W + x] = c; lu[y * W + x] = (r + g + b) / 765;
-  }
-  return { rg, lu, w: W, h: H };
-}
-function blur(a, w, h, n) {
-  let s = a, d = new Float32Array(a.length);
-  for (let p = 0; p < n; p++) {
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; d[i] = (s[x ? i - 1 : i] + 2 * s[i] + s[x < w - 1 ? i + 1 : i]) / 4; }
-    const e = new Float32Array(a.length);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; e[i] = (d[y ? i - w : i] + 2 * d[i] + d[y < h - 1 ? i + w : i]) / 4; }
-    s = e; d = new Float32Array(a.length);
-  }
-  return s;
-}
 const at = (a, w, h, u, v) => {
   if (!(u >= 0 && v >= 0 && u < w - 1 && v < h - 1)) return 0;
   const x = u | 0, y = v | 0, f = u - x, g = v - y, i = y * w + x;
   return (a[i] * (1 - f) + a[i + 1] * f) * (1 - g) + (a[i + w] * (1 - f) + a[i + w + 1] * f) * g;
 };
-
-function samples(tight) {
-  const d = tight ? 4.5 : 9, out = [];
-  for (let i = 0; i < 20; i++) {
-    const s = i % 2 ? -1 : 1;
-    for (const o of [-6, -2, 2, 6]) {
-      const a = (i * 18 + o) * RAD, S = Math.sin(a) / R.d1, C = Math.cos(a) / R.d1;
-      const add = (r, k, q) => out.push([S * r, C * r, k, q]);
-      add(166, 0, s * 1.2); add(103, 0, s);
-      add(162 - d, 1, -.45); add(170 + d, 1, -.45); add(99 - d, 1, -.4); add(107 + d, 1, -.4);
-      add(134, 2, -s * .7); add(58, 2, -s * .5);
-    }
-    const a = i * 18 * RAD;
-    out.push([Math.sin(a) * 11 / R.d1, Math.cos(a) * 11 / R.d1, 0, -.25]);
-  }
-  out.push([0, 0, 0, 2]);
-  return out;
-}
-const LOOSE = samples(false), TIGHT = samples(true);
-function fitness(S, H, pts) {
-  let sum = 0;
-  for (const [x, y, k, q] of pts) {
-    const w = H[6] * x + H[7] * y + 1; if (w < .2) return -9;
-    const u = (H[0] * x + H[1] * y + H[2]) / w, v = (H[3] * x + H[4] * y + H[5]) / w;
-    const z = at(k === 2 ? S.lu : S.rg, S.w, S.h, u, v);
-    sum += q * (k === 1 ? Math.abs(z) : z);
-  }
-  return sum / 80;
-}
-function nelderMead(f, x0, step, iters) {
-  const n = x0.length; let P = [[f(x0), x0]];
-  for (let i = 0; i < n; i++) { const x = x0.slice(); x[i] += step[i]; P.push([f(x), x]); }
-  for (let t = 0; t < iters; t++) {
-    P.sort((a, b) => a[0] - b[0]);
-    const c = new Array(n).fill(0); for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) c[j] += P[i][1][j] / n;
-    const go = k => { const x = c.map((v, j) => v + k * (P[n][1][j] - v)); return [f(x), x]; };
-    const r = go(-1);
-    if (r[0] < P[0][0]) { const e = go(-2); P[n] = e[0] < r[0] ? e : r; }
-    else if (r[0] < P[n - 1][0]) P[n] = r;
-    else { const k = go(r[0] < P[n][0] ? -.5 : .5); if (k[0] < Math.min(r[0], P[n][0])) P[n] = k; else for (let i = 1; i <= n; i++) { const x = P[i][1].map((v, j) => (v + P[0][1][j]) / 2); P[i] = [f(x), x]; } }
-    if (P[n][0] - P[0][0] < 1e-7) break;
-  }
-  P.sort((a, b) => a[0] - b[0]); return P[0];
+// Kleur zo schalen dat neutraal 0 is en de ringen op dit bord ongeveer 1: ook bij geel of zwak licht
+function level(S, H) {
+  const rg = r => { const q = []; for (let i = 0; i < 40; i++) { const [u, v] = project(H, Math.sin(i * 9 * RAD) * r, Math.cos(i * 9 * RAD) * r), z = at(S.rg, S.w, S.h, u, v); if (z) q.push(z); } return q.sort((a, b) => a - b); };
+  const n = [...rg(134), ...rg(60), ...rg(152)].sort((a, b) => a - b), mid = n[n.length >> 1] || 0, e = [...rg(103), ...rg(166)].map(z => Math.abs(z - mid)).sort((a, b) => a - b), amp = Math.max(.02, e[e.length * .7 | 0] || .1);
+  return { ...S, rg: S.rg.map(z => { const c = (z - mid) / amp, m = Math.abs(c) - .25; return m > 0 ? Math.sign(c) * Math.min(1, m / .6) : 0; }) };
 }
 
 // Kleinste-kwadraten-homografie: P = [x, y (gedeeld door 170), u, v, nx, ny]; alleen de afwijking langs (nx, ny) telt
@@ -127,67 +67,26 @@ function refine(S, H) {
 }
 
 const NUMSURE = .06; // voorsprong waarbij de cijfers beslissen, gemeten met test/turn.test.js
+export const FOUND = 1.3; // vanaf deze zekerheid is het een bord. Echte borden 1,4 tot 1,9; foto's zonder bord hooguit 0,4
 // hint: vorige H (zelfde beeldmaat) voor snel bijstellen.
 export function calibrate(px, w, h, hint) {
-  const big = Math.max(w, h), S1 = signals(px, w, h, Math.max(1, big / 200));
-  const ab = blur(S1.rg.map(Math.abs), S1.w, S1.h, 1), step1 = Math.max(1, big / 200);
-  let starts = [];
-  if (hint) { const k = 1 / step1; starts.push([hint[0] * k, hint[1] * k, hint[2] * k, hint[3] * k, hint[4] * k, hint[5] * k, hint[6], hint[7]]); }
-  const cand = [], ms = Math.min(S1.w, S1.h), stp = Math.max(3, ms / 32);
-  const ring = (cx, cy, a, b, c, d, r) => { let s = 0; for (let i = 0; i < 24; i++) { const X = Math.sin(i * 15 * RAD + .06) * r, Y = Math.cos(i * 15 * RAD + .06) * r; const u = cx + a * X + b * Y | 0, v = cy + c * X + d * Y | 0; if (u >= 0 && v >= 0 && u < S1.w && v < S1.h) s += ab[v * S1.w + u]; } return s / 24; };
-  for (const q of [1, .84, .68]) for (const th of q === 1 ? [0] : [0, 45, 90, 135]) {
-    const C = Math.cos(th * RAD), Q = Math.sin(th * RAD), a = C * C + q * Q * Q, b = (1 - q) * C * Q, d = Q * Q + q * C * C;
-    for (let r = ms * .14; r < ms * .62; r *= 1.07) for (let cy = r * .6; cy < S1.h - r * .6; cy += stp) for (let cx = r * .6; cx < S1.w - r * .6; cx += stp) {
-      const e = ring(cx, cy, a * r, b * r, b * r, d * r, .976) * 1.3 + ring(cx, cy, a * r, b * r, b * r, d * r, .606) - ring(cx, cy, a * r, b * r, b * r, d * r, .79) - .8 * ring(cx, cy, a * r, b * r, b * r, d * r, 1.12) - .5 * ring(cx, cy, a * r, b * r, b * r, d * r, .4);
-      if (e > .12) cand.push([e, cx, cy, a * r, b * r, d * r]);
-    }
+  const f = findBoard(px, w, h, hint); if (!f) return null;
+  let H = f.H; const conf = f.conf;
+  if (conf > 1) { // ringen en vakgrenzen op de pixel nauwkeurig
+    const k = Math.max(1, Math.max(w, h) / 960), S = planes(px, w, h, k), o = (k - 1) / 2, down = G => [(G[0] - o * G[6]) / k, (G[1] - o * G[7]) / k, (G[2] - o) / k, (G[3] - o * G[6]) / k, (G[4] - o * G[7]) / k, (G[5] - o) / k, G[6], G[7]], up = G => [G[0] * k + o * G[6], G[1] * k + o * G[7], G[2] * k + o, G[3] * k + o * G[6], G[4] * k + o * G[7], G[5] * k + o, G[6], G[7]];
+    const G = refine(level(S, down(H)), down(H)); if (parts(S, G)[1] > parts(S, down(H))[1] - .05) H = up(G);
   }
-  cand.sort((x, y) => y[0] - x[0]);
-  const keep = [];
-  for (const c of cand) { if (keep.length >= 10) break; if (!keep.some(k => Math.hypot(k[1] - c[1], k[2] - c[2]) < stp * 1.1 && Math.abs(k[3] / c[3] - 1) < .1 && Math.abs(k[5] / c[5] - 1) < .1)) keep.push(c); }
-  for (const [, cx, cy, a, b, d] of keep) {
-    let best = null; const L = { ...S1 };
-    for (let g = -18; g < 18; g += 3) { // draaiing: 20 staat (ongeveer) boven
-      const c = Math.cos(g * RAD), s = Math.sin(g * RAD);
-      const H = [a * c + b * s, a * s - b * c, cx, b * c + d * s, b * s - d * c, cy, 0, 0], f = fitness(L, H, LOOSE);
-      if (!best || f > best[0]) best = [f, H];
-    }
-    starts.push(best[1]);
-  }
-  if (!starts.length) return null;
-  const B1 = { ...S1, rg: blur(S1.rg, S1.w, S1.h, 2), lu: blur(S1.lu, S1.w, S1.h, 1) };
-  const opt = (S, H, pts, k, it) => { const r = Math.hypot(H[0], H[3]), st = [r * k, r * k, r * k, r * k, r * k, r * k, k, k]; return nelderMead(x => -fitness(S, x, pts), H, st, it); };
-  let top = starts.map(H => opt(B1, H, LOOSE, .08, 260)).sort((a, b) => a[0] - b[0]).slice(0, 4);
-  // Perspectief zit niet in de startwaarden: probeer enkele kantelingen en ga door vanaf de beste
-  let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647 - .5;
-  for (let round = 0; round < 3; round++) {
-    const next = top.slice();
-    for (const [, H] of top) for (const [g, q] of round ? [[0, 0], [0, 0]] : [[.12, 0], [-.12, 0], [0, .12], [0, -.12]]) {
-      const G = H.slice(), r = Math.hypot(H[0], H[3]); G[6] += g; G[7] += q; G[0] += g * G[2]; G[3] += g * G[5]; G[1] += q * G[2]; G[4] += q * G[5];
-      if (round) { for (let i = 0; i < 6; i++) G[i] += rnd() * r * .06; G[6] += rnd() * .08; G[7] += rnd() * .08; }
-      next.push(opt(round > 1 ? S1 : B1, G, LOOSE, .05, 240));
-    }
-    top = next.map(t => round === 1 ? opt(S1, t[1], LOOSE, .03, 160) : t).sort((a, b) => a[0] - b[0]).slice(0, 3);
-  }
-  // Fijn: hogere resolutie, strakke ringgrenzen
-  const step2 = Math.max(1, big / 640), S2 = signals(px, w, h, step2), k = step1 / step2;
-  let H, res = [9];
-  for (const t of top.slice(0, 2)) { let G = t[1].map((v, i) => i < 6 ? v * k : v), q; for (const s of [.02, .01, .01, .004]) { q = opt(S2, G, TIGHT, s, 300); G = q[1]; } if (q[0] < res[0]) { res = q; H = G; } }
-  H = refine(S2, H);
-  // Pixelmidden van het verkleinde beeld terugrekenen
-  H = H.map((v, i) => i < 6 ? v * step2 : v); const o = (step2 - 1) / 2;
-  H = [H[0] + o * H[6], H[1] + o * H[7], H[2] + o, H[3] + o * H[6], H[4] + o * H[7], H[5] + o, H[6], H[7]];
   // Welke kant op? Eerst kijken of de camera nog hetzelfde staat (hint). Anders beslissen de cijfers. Zijn die niet te lezen,
   // dan 20 zo hoog mogelijk in beeld en turned = false: de app vraagt het.
   const lum = (u, v) => { const x = Math.round(u), y = Math.round(v); if (x < 0 || y < 0 || x >= w || y >= h) return null; const i = (y * w + x) * 4; return (px[i] + px[i + 1] + px[i + 2]) / 765; };
   const rim = G => [0, 1, 2, 3].map(q => project(G, Math.sin(q * Math.PI / 2) * 170, Math.cos(q * Math.PI / 2) * 170)), size = Math.hypot(...[0, 1].map(q => project(H, 0, 170)[q] - project(H, 0, 0)[q]));
   if (hint) { // nauwelijks verschoven: de stand van daarnet geldt nog
     const old = rim(hint); let best = 0, d = 1e9; for (let i = 0; i < 20; i += 2) { const e = Math.max(...rim(turn(H, i)).map((q, k) => Math.hypot(q[0] - old[k][0], q[1] - old[k][1]))); if (e < d) { d = e; best = i; } }
-    if (d < size * .15) return { H: turn(H, best), conf: -res[0], turned: true };
+    if (d < size * .15) return { H: turn(H, best), conf, turned: true };
   }
-  const num = readNumbers(lum, H), turned = -res[0] > 1 && num.sure > NUMSURE && num.score > .25; let to = num.k;
+  const num = readNumbers(lum, H), turned = conf > FOUND && num.sure > NUMSURE && num.score > .25; let to = num.k;
   if (!turned) { const [cu, cv] = project(H, 0, 0); let d = 1e9; for (let i = 0; i < 20; i += 2) { const [u, v] = project(turn(H, i), 0, 170), e = (v - cv) / Math.hypot(u - cu, v - cv); if (e < d) { d = e; to = i; } } }
-  return { H: turn(H, to), conf: -res[0], turned, sure: num.sure, score: num.score };;
+  return { H: turn(H, to), conf, turned, sure: num.sure, score: num.score };
 }
 
 /* ---------- Pijl zoeken ---------- */
@@ -213,7 +112,7 @@ export function zone(H, w, h, r) {
   return m;
 }
 
-const SHOTS = 4, SHADE = .52, V0 = { a: 2, b: .025 };
+const EDGE = .03, SHOTS = 4, SHADE = .52, V0 = { a: 2, b: .025 };
 // Verschil tussen twee beelden, gecorrigeerd voor belichting en schaduw.
 export function diff(ref, cur, w, h, mask) {
   const g = [1, 1, 1];
@@ -222,8 +121,10 @@ export function diff(ref, cur, w, h, mask) {
     if (q.length > 50) { q.sort((a, b) => a - b); g[c] = Math.min(1.6, Math.max(.6, q[q.length >> 1])); }
   }
   const d = new Uint8Array(w * h), hist = new Uint32Array(256); let n = 0;
+  const lit = lightmap(ref, cur, w, h, mask, g.slice()), L = i => ref[i] + ref[i + 1] + ref[i + 2];
   for (let i = 0; i < w * h; i++) if (mask[i]) {
-    const k = i * 3, a = ref[k] * g[0], b = ref[k + 1] * g[1], c = ref[k + 2] * g[2], A = cur[k], B = cur[k + 1], C = cur[k + 2];
+    const k = i * 3; if (!(i & 3) || !mask[i - 1]) lit(i % w, i / w | 0, g);
+    const a = ref[k] * g[0], b = ref[k + 1] * g[1], c = ref[k + 2] * g[2], A = cur[k], B = cur[k + 1], C = cur[k + 2];
     // Overbelicht wit: hoe wit het echt was weten we niet, dus iets lichter of donkerder zegt niets
     const off = (v, z, r) => r >= 247 && v >= z * .9 ? 0 : z > 255 && v >= 247 ? 0 : Math.abs(v - z);
     let m = Math.max(off(A, a, ref[k]), off(B, b, ref[k + 1]), off(C, c, ref[k + 2]));
@@ -234,7 +135,9 @@ export function diff(ref, cur, w, h, mask) {
       // en een grijze barrel op crème heeft net een andere kleur dan schaduw op crème.
       const tint = (e / (V0.a + V0.b * Math.max(a, b, c) * s) - 1) / .8; if (tint < 1) m *= Math.max(.05, Math.min(1, Math.max((SHADE - s) / .15, tint)));
     }
-    d[i] = Math.min(255, m); hist[d[i]]++; n++;
+    // Op een scherpe rand geeft een tiende pixel verschuiving al verschil
+    if (i > w && i < w * h - w) m -= Math.max(Math.abs(L(k + 3) - L(k - 3)), Math.abs(L(k + w * 3) - L(k - w * 3))) * EDGE;
+    d[i] = Math.max(0, Math.min(255, m)); hist[d[i]]++; n++;
   }
   let q = 0, med = 0; while (med < 255 && (q += hist[med]) < n * .5) med++;
   const T = Math.max(15, med * 4 + 6); let over = 0;
@@ -257,27 +160,30 @@ export class Tracker {
     Object.assign(this, { H, w, h, K: K || { cx: w / 2, cy: h / 2, f: Math.max(w, h) } });
     this.mask = zone(H, w, h, 235); this.core = zone(H, w, h, 175); this.reset();
   }
-  reset() { this.ref = this.empty = this.prev = null; this.count = 0; this.lastMove = 0; this.fresh = true; this.stuck = 0; this.pile = null; }
+  reset() { this.ref = this.empty = this.prev = this.fix = null; this.count = 0; this.lastMove = 0; this.fresh = true; this.stuck = 0; this.pile = null; this.calm = []; this.by = [0, 0, 0, 0, 0, 0]; }
   // Geeft null of { type: 'ready' | 'still' | 'moving' | 'dart' | 'removed' | 'cleared' | 'moved' }
   feed(px, t) {
     if (!this.H) return null;
-    const { w, h, mask } = this, sm = new Uint8Array(((w + 3) >> 2) * ((h + 3) >> 2)); let k = 0, n = 0, ch = 0;
-    for (let y = 0; y < h; y += 4) for (let x = 0; x < w; x += 4, k++) {
-      const i = y * w + x; if (!mask[i]) continue; n++;
-      const j = i * 4; sm[k] = (px[j] + 2 * px[j + 1] + px[j + 2]) >> 2;
-      if (this.prev && Math.abs(sm[k] - this.prev[k]) > 20) ch++;
-    }
+    // Beweging: blokjes van 4 bij 4, licht per strook gelijkgetrokken, en op randen telt een kleine trilling niet
+    const { w, h, mask } = this, W = w >> 2, V = h >> 2, sm = new Float32Array(W * V); let n = 0, ch = 0;
+    for (let y = 0; y < V; y++) { let sum = 0, m = 0; for (let x = 0; x < W; x++) { const i = (y * 4 + 1) * w + x * 4 + 1; if (!mask[i]) continue; let q = 0; for (const k of [i, i + 2, i + 2 * w, i + 2 * w + 2]) q += px[k * 4] + 2 * px[k * 4 + 1] + px[k * 4 + 2]; sm[y * W + x] = q / 16; sum += q / 16; m++; } for (let x = 0; x < W; x++) sm[y * W + x] *= m ? 90 / (sum / m + 8) : 0; }
+    if (this.prev) for (let y = 1; y < V - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x; if (!sm[i]) continue; n++; const p = this.prev, e = Math.max(Math.abs(p[i + 1] - p[i - 1]), Math.abs(p[i + W] - p[i - W])); if (Math.abs(sm[i] - p[i]) > 20 + e * .45) ch++; }
     const first = !this.prev; this.prev = sm;
     if (first) { this.lastMove = t; return null; }
-    if (ch > n * .0025) { this.lastMove = t; const was = this.busy; this.fresh = this.busy = true; this.pile = null; return was ? null : { type: 'moving' }; }
+    // Onrustig beeld (ruis, flikkering) heeft een eigen ondergrens: alleen wat daar duidelijk bovenuit komt is beweging
+    const frac = ch / Math.max(1, n); this.calm.push(frac); if (this.calm.length > 40) this.calm.shift(); const floor = [...this.calm].sort((a, b) => a - b)[this.calm.length * .4 | 0];
+    if (frac > Math.max(.0015, Math.min(.03, floor * 3 + .001))) { this.lastMove = t; const was = this.busy; this.fresh = this.busy = true; this.pile = null; return was ? null : { type: 'moving' }; }
     if (t - this.lastMove < this.still) return null;
     this.busy = false;
-    if (!this.fresh && t - this.lastLook < 1200) return null;
+    if (!this.fresh && t - this.lastLook < 600) return null;
     // Vier stille beelden middelen: ruis weg, dunne punten blijven
     const one = prep(px, w, h), P = this.pile ||= { n: 0, sum: new Float32Array(one.length) }; P.n++; for (let i = 0; i < one.length; i++) P.sum[i] += one[i];
     if (P.n < SHOTS) return null;
     this.lastLook = t; this.pile = null;
-    const cur = P.sum; for (let i = 0; i < cur.length; i++) cur[i] /= P.n;
+    let cur = P.sum; for (let i = 0; i < cur.length; i++) cur[i] /= P.n;
+    if (this.fix) { // camera een beetje verschoven: terugtrekken naar het eerste beeld
+      const q = align(this.fix, cur, w, h, mask); if (q && reach(q) < w * .05) { this.by = q; if (reach(q) > .02) cur = warp(cur, w, h, q); }
+    } else this.fix = anchor(cur, w, h, mask);
     if (!this.ref) { this.ref = this.empty = cur; this.fresh = false; return { type: 'ready' }; }
     const D = diff(this.ref, cur, w, h, mask);
     if (this.count && D.frac > .0004) {
@@ -297,7 +203,7 @@ export class Tracker {
       if (same > f.px.length * .75) { this.ref = cur; this.count = Math.max(0, this.count - 1); return { type: 'removed' }; }
     }
     this.ref = cur; this.count++;
-    const { px: _, ...rest } = f, top = f.guess[0];
+    const { px: _, ...rest } = f, top = f.guess[0]; [rest.u, rest.v] = shift(this.by, w, h, f.u, f.v); rest.tail = shift(this.by, w, h, ...f.tail);
     return { type: 'dart', ...rest, score: { n: top.n, m: top.m, v: top.v } };
   }
 }

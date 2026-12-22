@@ -2,6 +2,7 @@
 // RemoteCam gedraagt zich als Camera, zodat de rest van de app geen verschil merkt.
 import { Link } from './net.js';
 import { bounds } from './board.js';
+import { Camera } from './camera.js';
 export const CAM = 'tops-cam-v1-';
 // H los van de beeldmaat: het beeld komt vaak kleiner aan dan de telefoon filmt
 export const unit = (H, w, h) => H.map((v, i) => i < 3 ? v / w : i < 6 ? v / h : v);
@@ -11,7 +12,7 @@ const num = (v, a, b) => Number.isFinite(v) && v >= a && v <= b, pt = p => Array
 
 export class RemoteCam {
   constructor(code, change) {
-    this.code = code; this.change = change; this.on = () => {}; this.active = false; this._paused = true; this.state = '';
+    this.code = code; this.change = change; this.on = () => {}; this.active = false; this._paused = true; this.state = ''; this.look = { z: 1, x: .5, y: .5 }; this.hard = 1;
     this.video = Object.assign(document.createElement('video'), { muted: true, playsInline: true, autoplay: true }); for (const a of ['playsinline', 'muted']) this.video.setAttribute(a, '');
     this.video.onresize = this.video.onloadedmetadata = () => this.change();
     this.link = new Link({ code, host: true, pre: CAM, on: (type, d) => {
@@ -32,9 +33,12 @@ export class RemoteCam {
   // Laat de telefoon gewoon staan en verbonden voor het volgende potje
   stop() { this.active = false; this.Hn = null; this.res = null; this.finding = false; this.paused = true; }
   quit() { this.stop(); this.link.send({ t: 'bye' }); this.link.close(true); this.video.srcObject = null; }
+  // Zoomen op dit scherm is een uitsnede; de telefoon zoekt dan ook alleen daar
+  async setHard() {}
+  area() { return Camera.prototype.area.call(this); }
   other() { this.Hn = null; this.res = null; this.link.send({ t: 'other' }); }
   find(keep) {
-    const now = performance.now(); if (!this.asked || now - this.asked > 2500) { this.asked = now; this.link.send({ t: 'find', keep: !!keep }); }
+    const now = performance.now(); if (!this.asked || now - this.asked > 2500) { this.asked = now; this.link.send({ t: 'find', keep: !!keep, look: this.look }); }
     const r = this.res; if (!this.ready || !r || now - r.at > 1500) return 0;
     this.found = sized(r.H, this.video.videoWidth, this.video.videoHeight); this.sure = r.sure; return r.conf;
   }
@@ -69,6 +73,7 @@ export class CamSender {
     else if (m.t === 'board' && okH(m.H) && w) c.setBoard(sized(m.H, w, h));
     else if (m.t === 'other') { this.last = null; await c.other(); try { await c.open(); this.stream(); } catch { c.on({ type: 'lost' }); } }
     else if (m.t === 'find') { // pas goed als hij twee keer op dezelfde plek zit
+      const l = m.look; if (l && num(l.z, 1, 20) && num(l.x, 0, 1) && num(l.y, 0, 1)) c.look = { z: l.z * c.hard, x: l.x, y: l.y };
       const conf = c.find(m.keep), H = conf ? unit(c.found, w, h) : null, L = this.last, same = H && L && [2, 5].every(i => Math.abs(H[i] - L[i]) < .012); this.last = H; this.link.send({ t: 'found', H, conf: same ? conf : 0, sure: !!c.sure });
     } else if (m.t === 'bye') { c.paused = true; this.gone = true; }
   }

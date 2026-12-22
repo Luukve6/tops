@@ -17,7 +17,7 @@ const EN = {
   'Camera aan': 'Camera on', 'Zelf tellen': 'Score by hand', 'Geen bord? Probeer de demo': 'No board? Try the demo', 'Probeer opnieuw': 'Try again',
   'Camera is geblokkeerd. Sta hem toe in je browser.': 'Camera is blocked. Allow it in your browser.', 'Geen camera gevonden.': 'No camera found.', 'Open de site in Safari of Chrome.': 'Open this site in Safari or Chrome.', 'Camera start niet. Sluit andere apps.': 'Camera won’t start. Close other apps.', 
   'Zelf richten': 'Aim by hand', 'Zet de ring op het bord': 'Put the ring on the board', 'Bord zoeken': 'Finding the board', 
-  'Niet gevonden. Meer licht, hele bord in beeld.': 'Not found. More light, whole board in view.', 'Hele bord in beeld.': 'Whole board in view.', 
+  'Niet gevonden. Zoom in op het bord of doe een lamp aan.': 'Not found. Zoom in on the board or turn on a lamp.', 'Zoom': 'Zoom', 'Inzoomen': 'Zoom in', 'Uitzoomen': 'Zoom out', 'Tip: zet hem dichterbij.': 'Tip: move it closer.', 'Tip: zet hem schuiner, dan ziet hij de punt.': 'Tip: angle it more so it sees the point.', 'Hele bord in beeld.': 'Whole board in view.', 
   'Camera gebruiken': 'Use camera', 'Bord opnieuw zoeken': 'Find board again', 'Herstel': 'Undo', 'Mis': 'Miss', 'Klaar': 'Done', 'Pijlen van deze beurt': 'Darts this turn', 
   'Vriend is weg': 'Friend left', 'Wacht op je vriend': 'Waiting for your friend', '{0} gooit': '{0} to throw', 'Jij gooit': 'Your throw', 'Bord kwijt': 'Board lost', 'Pak je pijlen': 'Get your darts', 'Even stil': 'Hold still', 'Tik om te gooien': 'Tap to throw', 'Momentje': 'One moment', 
   'Leg {1}, tot {0}': 'Leg {1}, first to {0}', 'Nog': 'Left', 'Gemiddeld {0}': 'Average {0}', 'Gooide {0}': 'Threw {0}', 'Te veel': 'Bust', 'Uit!': 'Out!', '{0} gegooid': '{0} scored',

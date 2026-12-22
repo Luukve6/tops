@@ -3,7 +3,7 @@
 // flight zo'n 12 cm ervoor. Voor elke plek op het bord meten we hoe goed "punt hier, flight daar" bij het beeld past.
 // Dat geeft meteen een kans per vak.
 import { scoreAt } from './board.js';
-const P0 = { yes: 1, no: .9, dark: .25, past: .8, side: .6, beta: .5, sx: .15, sy: .16, my: .1, zf: 122, back: 2.2, rf: 23, near: .2, wing: .1 };
+const P0 = { yes: 1, no: .9, dark: .25, past: .8, side: .6, beta: .5, sx: .15, sy: .16, my: .1, zf: 122, back: 2.2, rf: 23, near: .2, wing: .1, len: 38 };
 
 // Assenstelsel van het bord in de camera: P(x, y, z) in mm, z = uit het bord naar de camera toe
 export function pose(H, K) {
@@ -65,8 +65,10 @@ export function fitDart(D, w, h, H, K, dim, img) {
   for (const F of flights) { const b = F.b = from(F.u, F.v, P0.zf); for (let y = b[1] - 72; y <= b[1] + 48; y += 4) for (let x = b[0] - 60; x <= b[0] + 60; x += 4) { const X = Math.round(x / 4) * 4, Y = Math.round(y / 4) * 4, k = X * 1000 + Y; if (seen.has(k)) continue; seen.add(k); const s = score(X, Y); if (s > -1e8) { cells.push([s, X, Y]); top = Math.max(top, s); } } }
   if (!cells.length) return null;
   cells.sort((a, b) => b[0] - a[0]); const beds = new Map(), fine = []; let best = [-1e9], sum = 0;
-  for (const [s, X, Y] of cells.slice(0, 90)) { if (s < top - 7) break; for (let i = -1.5; i <= 1.5; i++) for (let j = -1.5; j <= 1.5; j++) { const q = score(X + i, Y + j); fine.push([q, X + i, Y + j]); if (q > best[0]) best = [q, X + i, Y + j]; } }
-  for (const [q, x, y] of fine) { const e = Math.exp(q - best[0]); if (e < 1e-4) continue; sum += e; const s = scoreAt(x, y), k = s.n * 4 + s.m, o = beds.get(k); if (o) o.p += e; else beds.set(k, { ...s, p: e }); }
+  // Kijkt de camera langs de pijl, dan zit de flight voor de punt. Hoe korter de pijl in beeld, hoe minder zeker: dan vraagt de app het liever.
+  const e0 = to(cells[0][1], cells[0][2], 0), seen0 = Math.min(...flights.map(F => Math.hypot(F.u - e0[0], F.v - e0[1]))) / c[2], cool = Math.max(.12, Math.min(1, seen0 / P0.len) ** 2);
+  for (const [s, X, Y] of cells.slice(0, cool < 1 ? 220 : 90)) { if (s < top - 7 / cool) break; for (let i = -1.5; i <= 1.5; i++) for (let j = -1.5; j <= 1.5; j++) { const q = score(X + i, Y + j); fine.push([q, X + i, Y + j]); if (q > best[0]) best = [q, X + i, Y + j]; } }
+  for (const [q, x, y] of fine) { const e = Math.exp((q - best[0]) * cool); if (e < 1e-4) continue; sum += e; const s = scoreAt(x, y), k = s.n * 4 + s.m, o = beds.get(k); if (o) o.p += e; else beds.set(k, { ...s, p: e }); }
   const all = [...beds.values()].map(b => ({ ...b, p: b.p / sum })).sort((a, b) => b.p - a.p);
   // Punt binnen het meest waarschijnlijke vak
   let tip = best; for (const f of fine) { const s = scoreAt(f[1], f[2]); if (s.n === all[0].n && s.m === all[0].m && (tip === best && !(scoreAt(best[1], best[2]).n === s.n && scoreAt(best[1], best[2]).m === s.m) || tip !== best && f[0] > tip[0])) tip = f; }

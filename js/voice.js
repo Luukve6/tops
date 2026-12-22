@@ -1,6 +1,7 @@
 // De omroeper: een kleine AI-stem (Edwin, Brits) die op het toestel zelf rekent. Alleen eigen geluid via Web Audio, nooit de
 // ingebouwde stem van het toestel: die opent en sluit de speaker bij elke zin, en dat hoor je als een tik.
 import { nameSounds } from './names.js';
+import { sing, force, glue } from './roep.js';
 const DIR = new URL('../vendor/stem/', import.meta.url), RATE = 24000;
 // Iets langzamer afspelen maakt de stem lager en ouder
 const LOW = .93, LEAD = .12, GAP = .2;
@@ -30,9 +31,25 @@ export function tidy(y) {
   a = Math.max(0, a - 480); b = Math.min(y.length, b + 1440); const z = y.slice(a, b), n = z.length, g = .82 / top, up = Math.min(360, n >> 2), down = Math.min(1440, n >> 1), ease = t => .5 - .5 * Math.cos(Math.PI * t);
   for (let i = 0; i < n; i++) z[i] *= g * (i < up ? ease(i / up) : 1) * (i >= n - down ? ease((n - 1 - i) / down) : 1); return z;
 }
+// Toon omhoog en met meer verschil tussen hoog en laag
+const lift = (y, up, wide) => sing(y, { tone: h => 150 * up * (h / 150) ** wide });
+// ONEEE HUNDRED AND EEEIGHTYYYY: per woord gemaakt, klinkers uitgerekt, toon omhoog en op het eind pas weer omlaag
+let max = null;
+export function maximum(v) {
+  if (max) return max; const say = (ps, speed) => tidy(v.say(ps, speed)), ease = t => t * t * (3 - 2 * t), wob = s => 1 + .014 * Math.sin(s * 2 * Math.PI * 5.4) * Math.min(1, s * 1.5);
+  const one = sing(say('wˈʌn!', .45), { long: p => p > .2 && p < .8 ? 1.5 : 1, even: .4, tone: (h, p, s) => (168 + 44 * ease(p)) * wob(s) });
+  const hundred = sing(say('hˈʌndɹəd ænd!', .8), { long: p => p > .15 && p < .4 ? 1.7 : 1, even: .3, tone: (h, p) => 196 - 14 * p });
+  const eighty = sing(say('ˈATi!', .4), { long: p => p > .04 && p < .4 ? 3.4 : p > .56 && p < .9 ? 3 : 1, even: .7, tone: (h, p, s) => (p < .5 ? 188 + 44 * ease(p * 2) : 236 - 46 * ease(Math.max(0, p - .72) / .28)) * wob(s) });
+  return max = tidy(force(glue([one, hundred, eighty].map(tidy)), 1.1));
+}
 export async function render(text, names) {
   const v = await load(), parts = [];
-  for (const s of text.split(/(?<=[.!?])\s+/)) parts.push(tidy(v.say(await sounds(v, s, names), /eighty!/.test(s) ? .8 : 1)));
+  for (const s of text.split(/(?<=[.!?])\s+/)) {
+    if (/^one hundred and eighty!$/i.test(s)) { parts.push(maximum(v)); continue; }
+    // Een score of winst roept hij, wat je nog nodig hebt zegt hij rustiger
+    const call = !s.includes(',') || s.endsWith('!'), y = tidy(v.say(await sounds(v, call ? s.replace(/\.$/, '!') : s, names), 1));
+    parts.push(tidy(call ? force(lift(y, 1.12, 1.3), .75) : force(y, .4)));
+  }
   const gap = Math.round(GAP * RATE), out = new Float32Array(parts.reduce((n, p) => n + p.length + gap, 0)); let o = 0; for (const p of parts) { out.set(p, o); o += p.length + gap; } return out;
 }
 // Moet uit een tik van de speler komen; anders geeft de browser geen geluid. Bij een computer blijft de speaker het hele potje open.
