@@ -1,3 +1,4 @@
+// Heet bewust niet naar "dart": reclameblokkeerders houden dat bestand tegen (oud advertentiesysteem van Google).
 // Pijl zoeken met een 3D-model. We weten waar de camera staat (uit H) en hoe een pijl eruitziet: punt in het bord,
 // flight zo'n 12 cm ervoor. Voor elke plek op het bord meten we hoe goed "punt hier, flight daar" bij het beeld past.
 // Dat geeft meteen een kans per vak.

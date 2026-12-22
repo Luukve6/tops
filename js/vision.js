@@ -1,10 +1,10 @@
 // Pijlherkenning. Alles draait op het toestel zelf, zonder model of server.
 // 1. calibrate(): zoekt het bord via het rood/groene ringpatroon.
 //    De cijferring (numbers.js) bepaalt aan welke kant de 20 zit.
-// 2. diff():      vergelijkt met het beeld van vóór de worp; dart.js legt daar een 3D-pijl op en geeft een kans per vak.
+// 2. diff():      vergelijkt met het beeld van vóór de worp; pijl.js legt daar een 3D-pijl op en geeft een kans per vak.
 // 3. Tracker:     bewaakt de videostroom en meldt pijl, verwijderd, leeg of verschoven.
 import { R, project, unproject } from './board.js';
-import { fitDart } from './dart.js';
+import { fitDart } from './pijl.js';
 import { readNumbers, turn } from './numbers.js';
 
 const RAD = Math.PI / 180;

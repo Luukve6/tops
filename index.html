@@ -27,7 +27,7 @@
   // Welk bestand doet het niet, en waarom? Komt onder de knop te staan.
   function why() {
     var p = document.createElement('p'); p.style.cssText = 'padding:16px;user-select:text;-webkit-user-select:text'; document.getElementById('app').appendChild(p);
-    var names = 'board numbers dart vision camera rules bot net remote party sim demo art caller i18n app'.split(' '), bad = [];
+    var names = 'board numbers pijl vision camera rules bot net remote party sim demo art caller i18n app'.split(' '), bad = [];
     var say = function () { p.textContent = seen.concat(bad).slice(0, 6).join(' | ') || '...'; }; say();
     names.reduce(function (q, n) { return q.then(function () { return import('./js/' + n + '.js').catch(function (e) { bad.push(n + ': ' + (e && e.message || e)); say(); }); }); }, Promise.resolve()).then(function () { bad.push(navigator.userAgent.split(' ').slice(-1)[0]); say(); });
   }

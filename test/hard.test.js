@@ -2,7 +2,7 @@
 // Gebruik: node test/hard.test.js [reeks] [aantal opstellingen]
 import { calibrate, Tracker } from '../js/vision.js';
 import { scoreAt, project, unproject } from '../js/board.js';
-import { options } from '../js/dart.js';
+import { options } from '../js/pijl.js';
 import { makeCam, drawBoard, drawDart, toRGBA, rng } from '../js/sim.js';
 const part = +(process.argv[2] || 1), N = +(process.argv[3] || 6), rnd = rng(500 + part), w = 860, h = 860, same = (a, b) => a.n === b.n && a.m === b.m, U = (a, b) => a + rnd() * (b - a);
 const tot = { boards: 0, lost: 0, n: 0, miss: 0, first: 0, ask: 0, in3: 0, silent: 0, extra: 0 };

@@ -1,4 +1,4 @@
-import { options } from './dart.js';
+import { options } from './pijl.js';
 import { bounds, label, dart, MISS, project, fromPoints, unproject } from './board.js';
 import { turn } from './numbers.js';
 import { newGame, derive, addDart, setDart, endVisit, undo, routeText, route, addTotal, totalError } from './rules.js';
