@@ -46,50 +46,36 @@ const seg = (key, opts, num) => `<div class="seg ${num ? 'num' : ''}" role="grou
 function wireSeg() { on('[data-seg]', e => { const k = e.dataset.seg, v = e.dataset.v; prefs[k] = v === 'true' ? true : v === 'false' ? false : isNaN(v) ? v : +v; save(); app.querySelectorAll(`[data-seg=${k}]`).forEach(b => b.setAttribute('aria-pressed', b === e)); if (k === 'voice') prefs.voice ? say('Game on!') : hush(); }); }
 
 /* ---------- Geluid en scherm ---------- */
-// Houdt de speaker open vanaf de eerste tik. Elke keer openen of sluiten kan een plop geven, dus dat gebeurt zo min mogelijk.
-// Onhoorbaar zachte ruis, want bij echte stilte gaat de speaker alsnog uit.
-let air = null;
-const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+// Tussen de zinnen is het echt stil: geen geluid dat de speaker openhoudt, want dat hoor je als ruis.
+// iPhone: alleen tijdens een zin om geluid vragen dat ook met de beltoon uit klinkt, daarna de speaker loslaten.
 function speaker(open) {
-  try {
-    // iPhone en iPad: geen ruis naast de stem, maar geluid dat ook doorgaat als de beltoon uit staat
-    if (IOS) { if (open && navigator.audioSession) navigator.audioSession.type = micTrack || (S?.mode === 'online' && prefs.talk) ? 'play-and-record' : 'playback'; return; }
-    if (!open) { air?.suspend().catch(() => {}); return; }
-    if (!air) {
-      const A = window.AudioContext || window.webkitAudioContext; if (!A) return; air = new A();
-      const b = air.createBuffer(1, air.sampleRate * 2, air.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * 3e-4;
-      const n = air.createBufferSource(); n.buffer = b; n.loop = true;
-      const g = air.createGain(); g.gain.setValueAtTime(0, air.currentTime); g.gain.linearRampToValueAtTime(1, air.currentTime + .4); n.connect(g).connect(air.destination); n.start(); // zacht erin
-    }
-    if (air.state !== 'running') air.resume().catch(() => {});
-  } catch { /* geen geluid mogelijk */ }
+  const a = navigator.audioSession; if (!a || micTrack) return; // bij praten met een vriend regelt de microfoon dit
+  try { a.type = open ? 'playback' : 'auto'; } catch { /* niet ondersteund */ }
 }
-const speakerOn = () => speaker(prefs.voice && !document.hidden);
-document.addEventListener('click', speakerOn); document.addEventListener('visibilitychange', speakerOn); // mag pas na een tik
 // Altijd een Engelse stem. Praat hij nog, dan maakt hij zijn zin af: afkappen plopt.
 // queue: achter de wachtende zin aan, anders vervangt de nieuwe zin wat nog wachtte.
 // iPhones melden start en einde niet altijd. Daarom een eigen stand met klokken, zodat een zin nooit de rest tegenhoudt.
 let waiting = [], talking = null, unlocked = false;
 function say(t, queue) {
-  if (!prefs.voice || !window.speechSynthesis) return; speakerOn();
+  if (!prefs.voice || !window.speechSynthesis) return;
   if (talking) { waiting = queue ? [...waiting, t] : [t]; return; }
   speak(t, 0);
 }
 function speak(t, tries) {
   const y = speechSynthesis, u = new SpeechSynthesisUtterance(t), v = tries ? null : pickVoice(y.getVoices()), me = talking = { u }; // u vasthouden, anders ruimt Safari hem op
-  const stop = () => { clearTimeout(me.a); clearTimeout(me.b); }, done = () => { if (talking !== me) return; stop(); talking = null; setTimeout(() => { if (talking || !waiting.length) return; const [n, ...rest] = waiting; waiting = rest; speak(n, 0); }, 160); };
+  const stop = () => { clearTimeout(me.a); clearTimeout(me.b); }, done = () => { if (talking !== me) return; stop(); talking = null; setTimeout(() => { if (talking) return; if (!waiting.length) return speaker(false); const [n, ...rest] = waiting; waiting = rest; speak(n, 0); }, 160); };
   u.lang = v?.lang.replace('_', '-') || 'en-GB'; if (v) u.voice = v;
   // Laag en bedaard: een oudere man. Lukt dat niet, dan de gewone stem van het toestel.
   if (!tries) { u.rate = /eighty!/.test(t) ? .72 : .88; u.pitch = /!$/.test(t) ? .75 : .6; }
   u.onstart = () => clearTimeout(me.a); u.onend = done; u.onerror = done;
-  const go = () => { if (talking !== me) return; y.resume(); y.speak(u); };
+  const go = () => { if (talking !== me) return; speaker(true); y.resume(); y.speak(u); };
   me.a = setTimeout(() => { if (talking !== me) return; stop(); y.cancel(); if (tries) done(); else speak(t, 1); }, 2500); // niet begonnen
   me.b = setTimeout(() => { if (talking === me) { y.cancel(); done(); } }, 2500 + t.length * 110); // einde nooit gemeld
   // Hangt er nog iets, zoals de lege zin hieronder? Eerst weg, en dan even wachten: iPhone slikt een zin direct na cancel in.
   if (y.speaking || y.pending || tries) { y.cancel(); setTimeout(go, 150); } else go();
   unlocked = true;
 }
-const hush = () => { waiting = []; if (talking) { clearTimeout(talking.a); clearTimeout(talking.b); talking = null; window.speechSynthesis?.cancel(); } };
+const hush = () => { waiting = []; if (talking) { clearTimeout(talking.a); clearTimeout(talking.b); talking = null; window.speechSynthesis?.cancel(); speaker(false); } };
 window.speechSynthesis?.getVoices(); // lijst alvast laden
 // iPhone spreekt pas na een tik: een lege zin, alleen als er in een potje nog niets gezegd is
 document.addEventListener('click', () => { if (!window.speechSynthesis || unlocked || !S || !prefs.voice) return; unlocked = true; const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.lang = 'en-GB'; speechSynthesis.speak(u); });
@@ -466,7 +452,7 @@ function fixDart(i) {
 function menu() {
   sheet('Menu', (b, close) => {
     const add = (t, f) => { const x = document.createElement('button'); x.className = 'btn'; x.textContent = t; x.onclick = () => { close(); f(); }; b.append(x); };
-    add(prefs.voice ? T('Omroeper uit') : T('Omroeper aan'), () => { prefs.voice = !prefs.voice; save(); if (prefs.voice) say('Game on!'); else hush(); speakerOn(); });
+    add(prefs.voice ? T('Omroeper uit') : T('Omroeper aan'), () => { prefs.voice = !prefs.voice; save(); if (prefs.voice) say('Game on!'); else hush(); });
     if (!S.hand) add(T('Zelf tellen'), () => { cam.stop(); sendStream(); sendView(); play(); });
     if (micTrack) add(micTrack.enabled ? T('Microfoon uit') : T('Microfoon aan'), () => { micTrack.enabled = !micTrack.enabled; });
     if (cam?.stream && !cam.demo) add(T('Andere camera'), async () => { await cam.other(); try { await cam.open(); sendStream(); align(play, true); } catch { cameraScreen(play); } });
@@ -493,4 +479,4 @@ function boot() { const c = cleanCode(location.hash.slice(1)); if (c.length === 
 window.addEventListener('hashchange', () => { if (!S) boot(); });
 window.addEventListener('DOMContentLoaded', boot); if (document.readyState !== 'loading') boot();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-if (demoMode) window.tops = { get S() { return S; }, get cam() { return cam; }, get demo() { return demo; }, get link() { return link; }, get air() { return air?.state; }, derive };
+if (demoMode) window.tops = { get S() { return S; }, get cam() { return cam; }, get demo() { return demo; }, get link() { return link; }, derive };
