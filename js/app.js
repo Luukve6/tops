@@ -4,7 +4,7 @@ import { LEVELS, throwDart } from './bot.js';
 import { Camera, place } from './camera.js';
 import { Demo } from './demo.js';
 import { Link, makeCode, cleanCode, readGame } from './net.js';
-import { mark, boardSvg } from './art.js';
+import { mark, boardSvg, PIC, wall } from './art.js';
 import { lastCall, legCall, legFresh, pickVoice } from './caller.js';
 import { T, lang, setLang, detect, flag } from './i18n.js';
 
@@ -24,19 +24,14 @@ const later = (f, ms) => { const t = setTimeout(f, ms); timers.push(t); return t
 const stopTimers = () => { timers.forEach(clearTimeout); timers = []; };
 const useCam = () => !!cam?.H;
 
+// Uitgeknipt, net als de rest
+const cut = d => `<svg viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="${d}"/></svg>`;
 const ICON = {
-  back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4M11 5l-7 7 7 7"/></svg>',
-  del: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5h13v14H8l-6-7zM12 9.500l5 5M17 9.500l-5 5"/></svg>',
-  cam: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg>',
-  menu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
+  back: cut('M1.500 12.300 11 3.200 13.400 5.700 8.600 10.400 22.300 9.900 22.500 13.600 8.700 14 13.700 18.500 11.300 21.200Z'),
+  del: cut('M8.200 4.300 22.300 4.900 21.800 19.400 7.800 19.900 1.200 12.300ZM11.200 7.800 9.400 9.700 12.200 12.200 9.600 14.700 11.400 16.500 14 13.900 16.700 16.300 18.500 14.400 15.800 12 18.300 9.500 16.500 7.700 14 10.200Z'),
+  cam: cut('M1.600 7.200 7 6.700 8.700 3.500 15.600 3.300 17.400 6.600 22.500 6.900 22.200 20.200 2 20.700ZM12 8.700 8.300 10.600 7.600 14.400 10.300 17.300 14.300 16.900 16.400 13.500 15.200 10Z'),
+  menu: cut('M2.500 4.300 21.600 3.700 21.500 7 2.700 7.400ZM2.300 10.500 21.300 10.700 21.500 13.900 2.500 13.600ZM2.700 17.200 21.700 16.700 21.500 20 2.500 20.400Z'),
 };
-const line = d => `<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${d}</svg>`;
-const PIC = {
-  online: line('<circle cx="16" cy="16" r="12.5"/><path d="M3.5 16h25M16 3.5c4 3.4 5.6 7.8 5.6 12.500S20 25.100 16 28.500c-4-3.400-5.600-7.800-5.600-12.500S12 6.900 16 3.500Z"/>'),
-  bot: line('<path d="M5 10.500h22v16H5zM16 10.500V5M1.800 16v5M30.200 16v5M12 22.500h8"/><circle cx="16" cy="4" r="1.500"/><path d="M11.500 16v1M20.500 16v1"/>'),
-  local: line('<circle cx="11.500" cy="10" r="5.500"/><path d="M2 27.500c0-5.800 3.800-9 9.500-9s9.500 3.200 9.500 9M21 5a5.500 5.500 0 0 1 0 10M24.500 19.300c3.600 1.200 5.500 4 5.500 8.200"/>'),
-};
-
 const BACK = () => `<button type="button" class="icon back" id="back" aria-label="${T('Terug')}">${ICON.back}</button>`, head = t => `<header class="hd">${BACK()}<h1>${t}</h1></header>`;
 function show(name, html) {
   screen = name; app.innerHTML = html; window.scrollTo(0, 0);
@@ -70,16 +65,16 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && S)
 /* ---------- Start ---------- */
 function home() {
   leave(); const old = store.get('match', null), resume = old && Date.now() - old.at < 3 * 36e5;
-  show('home', `<div class="page"><div class="brand">${mark()}<span>Tops</span><button class="lang" id="lang" aria-label="${lang === 'nl' ? 'Switch to English' : 'Schakel naar Nederlands'}">${flag(lang)}${lang.toUpperCase()}</button></div>
-    <h1>${T('Gooi. Je camera telt.')}</h1>
+  show('home', `${wall()}<div class="page"><div class="brand">${mark()}<span>Tops</span><button class="lang" id="lang" aria-label="${lang === 'nl' ? 'Switch to English' : 'Schakel naar Nederlands'}">${flag(lang)}${lang.toUpperCase()}</button></div>
+    <h1>${T('Gooi jij, dan schrijf ik.')}</h1>
     <label class="field"><span>${T('Jouw naam op het bord')}</span><input type="text" id="name" maxlength="14" autocomplete="nickname" placeholder="${T('Naam')}" value="${esc(prefs.name)}"></label>
     ${resume ? `<button class="btn go" id="resume">${T('Verder met je wedstrijd')}</button>` : ''}
     <div class="modes wide">
-      <button class="pick" data-mode="online">${PIC.online}<span><b>Online</b><small>${T('Ieder op zijn eigen bord, met live beeld')}</small></span></button>
-      <button class="pick" data-mode="bot">${PIC.bot}<span><b>Computer</b><small>${T('Tien niveaus, van beginner tot prof')}</small></span></button>
-      <button class="pick" data-mode="local">${PIC.local}<span><b>${T('Samen')}</b><small>${T('Om de beurt op hetzelfde bord')}</small></span></button>
+      <button class="pick" data-mode="online">${PIC.online}<span><b>Online</b><small>${T('Jij thuis, je maat op vakantie')}</small></span></button>
+      <button class="pick" data-mode="bot">${PIC.bot}<span><b>Computer</b><small>${T('Van kroegspeler tot prof')}</small></span></button>
+      <button class="pick" data-mode="local">${PIC.local}<span><b>${T('Samen')}</b><small>${T('Om en om op één bord')}</small></span></button>
     </div>
-    <p class="lead end">${T('Gratis, zonder account. Tellen gebeurt op je eigen toestel.')}</p></div>`);
+    <p class="lead end">${T('Kost niks. Een account heb je niet nodig.')}</p></div>`);
   $('#name').addEventListener('input', e => { prefs.name = e.target.value.trim(); save(); });
   on('#lang', () => { prefs.lang = lang === 'nl' ? 'en' : 'nl'; save(); setLang(prefs.lang); home(); $('#lang').focus(); });
   on('[data-mode]', e => setup(e.dataset.mode)); on('#resume', () => restore(old));

@@ -1,10 +1,10 @@
 // Taal van dit toestel. Engels is standaard; Nederlands als het toestel op Nederlands staat
 // of in de Nederlandse tijdzone. De Nederlandse tekst is de sleutel. {0}, {1} zijn invulplekken.
 const EN = {
-  'Terug': 'Back', 'Gooi. Je camera telt.': 'You throw. Your camera scores.', 'Jouw naam op het bord': 'Your name on the scoreboard', 'Naam': 'Name',
-  'Verder met je wedstrijd': 'Resume your match', 'Ieder op zijn eigen bord, met live beeld': 'Each on your own board, with live video',
-  'Tien niveaus, van beginner tot prof': 'Ten levels, from beginner to pro', 'Samen': 'Together', 'Om de beurt op hetzelfde bord': 'Take turns on the same board',
-  'Gratis, zonder account. Tellen gebeurt op je eigen toestel.': 'Free, no account. Scoring happens on your own device.',
+  'Terug': 'Back', 'Gooi jij, dan schrijf ik.': 'You throw, I’ll mark.', 'Jouw naam op het bord': 'Your name on the scoreboard', 'Naam': 'Name',
+  'Verder met je wedstrijd': 'Resume your match', 'Jij thuis, je maat op vakantie': 'You at home, your mate on holiday',
+  'Van kroegspeler tot prof': 'From pub player to pro', 'Samen': 'Together', 'Om en om op één bord': 'Turn by turn on one board',
+  'Kost niks. Een account heb je niet nodig.': 'Costs nothing. You don’t need an account.',
   'Online spelen': 'Play online', 'Tegen de computer': 'Play the computer', 'Samen op één bord': 'Together on one board', 'gemiddeld per beurt gooit de computer': 'is what the computer averages per turn', 'Niveau van de computer': 'Computer level',
   'Naam van speler 2': 'Name of player 2', 'Speler {0}': 'Player {0}', 'Ik heb een code gekregen': 'I have a code',
   'Tellen': 'Scoring', 'Zelf': 'Manual', 'Vanaf': 'Start at', 'Legs winnen': 'Legs to win', 'Uitgooien': 'Finish on', 'Dubbel': 'Double', 'Alles mag': 'Anything', 'Omroeper': 'Caller', 'Aan': 'On', 'Uit': 'Off', 'Praten': 'Voice chat', 'Maak wedstrijd': 'Create match',
