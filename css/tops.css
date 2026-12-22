@@ -113,6 +113,8 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 .row .legs { display: grid; place-items: center; font: 400 21px/1 var(--num); }
 .row .rem { display: grid; place-items: center end; padding-right: 12px; font: 400 clamp(38px, min(18vw, 10dvh), 84px)/1 var(--num); }
 .acts { display: grid; grid-template-columns: 1fr 1fr 1.5fr; gap: 8px; } .acts .btn { padding: 0 6px; min-height: 44px; }
+.acts[hidden] { display: none; } .acts.ask { grid-template-columns: repeat(3, 1.2fr) 1fr; } .ask .btn:not(.bare) { background: var(--warn); color: var(--ink); font: 400 22px/1 var(--num); }
+.chip.ask { background: var(--warn); color: var(--ink); }
 
 /* Zelf invoeren: stand boven, rekenmachine onder */
 .match.hand { grid-template-rows: auto minmax(0, 38fr) minmax(0, 62fr); padding-top: calc(var(--st) + 6px); }

@@ -3,6 +3,7 @@
 // 2. findDart():  vergelijkt het beeld met het beeld van vóór de worp en zoekt de punt.
 // 3. Tracker:     bewaakt de videostroom en meldt pijl, verwijderd, leeg of verschoven.
 import { R, project, unproject, scoreAt } from './board.js';
+import { guess } from './guess.js';
 
 const RAD = Math.PI / 180;
 
@@ -309,9 +310,9 @@ export function findDart(D, w, h, H, K) {
   }
   const u = ox + dx * (end + 1), v = oy + dy * (end + 1), [x, y] = unproject(H, u, v);
   const conf = Math.min(1, Math.abs(side)) * Math.min(1, A.L / (A.W * 2.2 + .01)) * Math.min(1, len / (35 * rp));
-  // Afstand tot het dichtstbijzijnde vakrandje: dichtbij = twijfel
-  let near = 9; const s0 = scoreAt(x, y); for (const q of [2, 4]) for (let i = 0; i < 8; i++) { const z = scoreAt(x + Math.cos(i * .785) * q, y + Math.sin(i * .785) * q); if ((z.n !== s0.n || z.m !== s0.m) && q < near) near = q; }
-  return { u, v, x, y, score: s0, conf, near, px, area: px.length, len: len / rp };
+  // Richting van de pijl op het bord: langs die lijn is de punt het minst zeker
+  const [x2, y2] = unproject(H, u + dx * 12 * rp, v + dy * 12 * rp), al = Math.hypot(x2 - x, y2 - y) || 1, ax = (x2 - x) / al, ay = (y2 - y) / al;
+  return { ol: ol / rp, u, v, x, y, ax, ay, score: scoreAt(x, y), conf, px, area: px.length, len: len / rp };
 }
 
 /* ---------- Videobewaking ---------- */
@@ -322,7 +323,7 @@ export class Tracker {
     Object.assign(this, { H, w, h, K: K || { cx: w / 2, cy: h / 2, f: Math.max(w, h) } });
     this.mask = zone(H, w, h, 235); this.core = zone(H, w, h, 175); this.reset();
   }
-  reset() { this.ref = this.empty = this.prev = null; this.count = 0; this.lastMove = 0; this.fresh = true; this.stuck = 0; }
+  reset() { this.ref = this.empty = this.prev = null; this.count = 0; this.tips = []; this.lastMove = 0; this.fresh = true; this.stuck = 0; }
   // Geeft null of { type: 'ready' | 'moving' | 'dart' | 'removed' | 'cleared' | 'moved' }
   feed(px, t) {
     if (!this.H) return null;
@@ -344,7 +345,7 @@ export class Tracker {
     const D = diff(this.ref, cur, w, h, mask);
     if (this.count && D.frac > .0004) {
       const E = diff(this.empty, cur, w, h, this.core);
-      if (E.frac < .0012) { this.ref = this.empty = cur; this.count = 0; this.fresh = false; this.stuck = 0; return { type: 'cleared' }; }
+      if (E.frac < .0012) { this.ref = this.empty = cur; this.count = 0; this.tips = []; this.fresh = false; this.stuck = 0; return { type: 'cleared' }; }
     }
     if (D.frac > .16) { // hand, persoon of verschoven camera
       this.stuck ||= t; this.fresh = true;
@@ -359,6 +360,8 @@ export class Tracker {
       if (same > f.px.length * .75) { this.ref = cur; this.count = Math.max(0, this.count - 1); return { type: 'removed' }; }
     }
     this.ref = cur; this.count++;
-    const { px: _, ...rest } = f; return { type: 'dart', ...rest };
+    // Beste vak volgens de kansen, met de andere mogelijkheden erbij
+    const { px: _, ...rest } = f, all = guess(f, this.tips), top = all[0]; this.tips.push([f.x, f.y]);
+    return { type: 'dart', ...rest, score: { n: top.n, m: top.m, v: top.v }, guess: all };
   }
 }

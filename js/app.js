@@ -1,3 +1,4 @@
+import { options } from './guess.js';
 import { label, dart, MISS, project, fromPoints } from './board.js';
 import { newGame, derive, addDart, setDart, endVisit, undo, routeText, route, addTotal, totalError } from './rules.js';
 import { throwDart, rank, oldLevel, LEVELS } from './bot.js';
@@ -19,7 +20,7 @@ const demoMode = new URLSearchParams(location.search).has('demo');
 /* ---------- Toestand ---------- */
 let S = null;       // sessie: { mode: bot|local|online, g, me, avg, code }
 let link = null, linkState = '', cam = null, demo = null, micTrack = null, remote = null, remoteView = null;
-let screen = '', timers = [], botHoles = [], queue = [], doubt = {}, status = '', winSeen = -1, wake = null;
+let screen = '', timers = [], botHoles = [], queue = [], doubt = {}, closing = false, status = '', winSeen = -1, wake = null;
 const later = (f, ms) => { const t = setTimeout(f, ms); timers.push(t); return t; };
 const stopTimers = () => { timers.forEach(clearTimeout); timers = []; };
 const useCam = () => !!cam?.H;
@@ -49,13 +50,15 @@ function wireSeg() { on('[data-seg]', e => { const k = e.dataset.seg, v = e.data
 function say(t, queue) {
   if (!prefs.voice || !window.speechSynthesis) return; if (!queue) speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(t), v = pickVoice(speechSynthesis.getVoices()); u.lang = v?.lang.replace('_', '-') || 'en-GB'; if (v) u.voice = v;
-  u.rate = /eighty!/.test(t) ? .8 : 1; u.pitch = /!$/.test(t) ? 1 : .9; speechSynthesis.speak(u);
+  // Laag en bedaard: een oudere man
+  u.rate = /eighty!/.test(t) ? .72 : .88; u.pitch = /!$/.test(t) ? .75 : .6; speechSynthesis.speak(u);
 }
 window.speechSynthesis?.getVoices(); // lijst alvast laden
 // iPhone spreekt pas na een tik
 document.addEventListener('click', () => { if (!window.speechSynthesis) return; const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.lang = 'en-GB'; speechSynthesis.speak(u); }, { once: true });
 // Roept elke volle beurt een keer om, ook die van de ander, en daarna het begin van een leg
 function callOut() {
+  if (derive(S.g).winner < 0 && mine(derive(S.g)) && unsure() >= 0) return; // eerst antwoord, dan pas omroepen
   const bot = S.mode === 'bot', c = lastCall(S.g, bot), old = S.called; S.called = c; let spoke = false;
   if (old && c.n && (c.n > old.n || (c.n === old.n && c.text !== old.text))) { say(c.text); spoke = true; }
   if (legFresh(S.g)) { const leg = derive(S.g).leg; if (S.leg !== leg) { S.leg = leg; say(legCall(S.g, bot), spoke); } }
@@ -189,7 +192,11 @@ function onCam(e) {
   if (e.type === 'moving') { status = 'moving'; return chips(); }
   if (e.type === 'ready') status = 'ready';
   if (e.type === 'dart') { status = 'ready'; autoDart(e); }
-  if (e.type === 'cleared') { status = 'ready'; queue = []; const s = derive(S.g); if (mine(s) && (s.cur.full || S.g.cur.length)) finishVisit(); }
+  if (e.type === 'cleared') {
+    status = 'ready'; const s = derive(S.g), me = mine(s) && S.g.cur.length; if (!closing) queue = [];
+    // Open vraag: wacht op het antwoord. Zijn er intussen alweer pijlen gegooid en weggehaald, dan telt de beste gok.
+    if (me && unsure() >= 0 && !closing) { closing = true; refresh(); } else if (me) { const late = closing && queue.length; finishVisit(); if (late && S?.g && screen === 'play' && mine(derive(S.g)) && S.g.cur.length) finishVisit(); }
+  }
   chips();
 }
 function recalibrate() {
@@ -271,12 +278,12 @@ function play() {
   if (cam) cam.paused = false; keepAwake(); botHoles = []; winSeen = -1; shownTurn = -1;
   const hand = S.hand = !useCam();
   // Overgestapt op zelf invoeren: volle beurt telt, halve beurt voer je opnieuw als totaal in
-  if (hand && S.g.cur.length && mine(derive(S.g))) { if (derive(S.g).cur.full) endVisit(S.g); else { S.g.cur = []; S.g.rev++; } doubt = {}; push(); if (derive(S.g).winner >= 0) return ended(); }
+  if (hand && S.g.cur.length && mine(derive(S.g))) { if (derive(S.g).cur.full) endVisit(S.g); else { S.g.cur = []; S.g.rev++; } doubt = {}; closing = false; push(); if (derive(S.g).winner >= 0) return ended(); }
   const bar = `<div class="bar">${BACK()}<span class="chip" id="chip" role="status"></span><button class="icon" id="camb" aria-label="${hand ? T('Camera gebruiken') : T('Bord opnieuw uitlijnen')}">${ICON.cam}</button><button class="icon" id="menu" aria-label="Menu">${ICON.menu}</button></div>`;
   if (hand) show('play', `<div class="match hand">${bar}<section class="low"><div class="board" id="tv"></div></section><section class="desk"><div id="stage"></div><div id="call"></div></section></div>`);
   else {
     show('play', `<div class="match"><section class="top"><div id="stage"></div>${bar}<div id="call"></div><svg class="beds" viewBox="0 0 390 84" role="group" aria-label="${T('Pijlen van deze beurt')}"><path class="fill" id="under"/></svg></section>
-    <section class="low"><div class="board" id="tv"></div><div class="acts"><button class="btn" id="undo">${T('Herstel')}</button><button class="btn" id="miss">${T('Mis')}</button><button class="btn go" id="next">${T('Volgende')}</button></div></section></div>`);
+    <section class="low"><div class="board" id="tv"></div><div class="acts"><button class="btn" id="undo">${T('Herstel')}</button><button class="btn" id="miss">${T('Mis')}</button><button class="btn go" id="next">${T('Volgende')}</button></div><div class="acts ask" id="ask" role="group" hidden></div></section></div>`);
     $('#under').setAttribute('d', `M-300 88L-300 36L${(195 - 520 * Math.sin(.44)).toFixed(1)} ${(-438 + 520 * Math.cos(.44)).toFixed(1)}A520 520 0 0 0 ${(195 + 520 * Math.sin(.44)).toFixed(1)} ${(-438 + 520 * Math.cos(.44)).toFixed(1)}L690 36V88Z`);
     $('.beds').insertAdjacentHTML('beforeend', beds().map((b, i) => `<g class="bed" data-i="${i}" role="button" tabindex="0"><path d="${b.d}"/><text transform="translate(${b.x.toFixed(1)} ${b.y.toFixed(1)}) rotate(${(-b.a * 57.3).toFixed(1)})">${i + 1}</text></g>`).join(''));
   }
@@ -286,7 +293,7 @@ function play() {
   on('#camb', () => cam?.stream ? align(play) : cameraScreen(play)); on('#menu', menu);
   refresh(true);
 }
-function takeBack() { if (canUndo() && undo(S.g, t => S.mode === 'local' || t === S.me)) { stopTimers(); doubt = {}; queue = []; botHoles = []; push(); refresh(true); } }
+function takeBack() { if (canUndo() && undo(S.g, t => S.mode === 'local' || t === S.me)) { stopTimers(); doubt = {}; closing = false; queue = []; botHoles = []; push(); refresh(true); } }
 // Online mag je de pijlen van de ander niet weghalen
 const canUndo = () => { const g = S.g, s = derive(g); return mine(s) ? g.cur.length + g.visits.length > 0 : g.visits.length > 0 && (S.mode === 'bot' || !g.cur.length); };
 // Bovenste helft: eigen camera, camera van de tegenstander, getekend bord of toetsen
@@ -313,7 +320,7 @@ function chips() {
   else if (!me) { t = T('{0} gooit', who(s.turn)); k = 'wait'; }
   else if (S.hand) t = S.mode === 'local' ? T('{0} gooit', who(s.turn)) : T('Tik je totaal in');
   else if (status === 'lost') { t = T('Bord zoeken'); k = 'wait'; } else if (status === 'gone') { t = T('Bord kwijt, richt opnieuw'); k = 'wait'; }
-  else if (s.cur.full) t = T('Haal je pijlen eruit'); else if (status === 'moving') { t = T('Even stil'); k = 'wait'; } else if (status === 'ready') { t = demo && cam.demo ? T('Tik om te gooien') : S.mode === 'local' ? T('{0} gooit', who(s.turn)) : T('Gooi maar'); k = 'set'; } else { t = T('Camera kijkt'); k = 'wait'; }
+  else if (unsure() >= 0) { t = T('Wat was pijl {0}?', unsure() + 1); k = 'ask'; } else if (s.cur.full) t = T('Haal je pijlen eruit'); else if (status === 'moving') { t = T('Even stil'); k = 'wait'; } else if (status === 'ready') { t = demo && cam.demo ? T('Tik om te gooien') : S.mode === 'local' ? T('{0} gooit', who(s.turn)) : T('Gooi maar'); k = 'set'; } else { t = T('Camera kijkt'); k = 'wait'; }
   c.textContent = t; c.className = 'chip ' + k;
 }
 function refresh(force) {
@@ -325,7 +332,7 @@ function refresh(force) {
   }).join('');
   app.querySelectorAll('.bed').forEach((b, i) => { const d = g.cur[i]; b.setAttribute('class', `bed ${d ? 'in' : i === g.cur.length && !s.cur.full ? 'next' : ''} ${d && doubt[i] ? 'doubt' : ''}`); $('text', b).textContent = d ? name(d) : i + 1; b.setAttribute('aria-label', d ? T('Pijl {0}: {1}, wijzigen', i + 1, name(d)) : T('Pijl {0} invoeren', i + 1)); });
   if (!S.hand) { $('#undo').disabled = !canUndo(); $('#next').disabled = !me; $('#miss').disabled = !me || s.cur.full; }
-  const call = $('#call'), key = s.cur.full ? `${g.visits.length}:${s.cur.sum}:${s.cur.bust}` : '';
+  const call = $('#call'), key = s.cur.full && !(me && unsure() >= 0) ? `${g.visits.length}:${s.cur.sum}:${s.cur.bust}` : '';
   if (call.dataset.k !== key) {
     call.dataset.k = key;
     call.innerHTML = !key ? '' : s.cur.bust ? `<div class="call bust"><b>${T('Kapot')}</b></div>` : s.cur.won ? `<div class="call win"><b>${T('Uit!')}</b></div>` : `<div class="call"><b>${s.cur.sum}</b></div>`;
@@ -336,8 +343,22 @@ function refresh(force) {
     call.innerHTML = `<div class="call turn"><b>${esc(who(s.turn))}</b><span>${T('Aan de beurt')}</span></div>`;
     const c = call.firstChild; setTimeout(() => c.remove(), 2000);
   }
-  shownTurn = s.turn; stage(force); chips();
+  shownTurn = s.turn; stage(force); ask(); chips();
   if (S.mode === 'bot' && !me) botTurn();
+}
+// Camera twijfelt: drie waarschijnlijkste vakken in plaats van de gewone knoppen. Doorgooien mag, de vraag blijft staan.
+const unsure = () => S.g.cur.findIndex((_, i) => doubt[i]);
+function ask() {
+  const e = $('#ask'); if (!e) return; const i = mine(derive(S.g)) ? unsure() : -1; e.hidden = i < 0; $('#undo').parentElement.hidden = i >= 0;
+  const key = i < 0 ? '' : `${i}:${doubt[i].map(name)}`; if (e.dataset.k === key) return; e.dataset.k = key; if (i < 0) return;
+  e.setAttribute('aria-label', T('Wat was pijl {0}?', i + 1));
+  e.innerHTML = doubt[i].map((d, k) => `<button class="btn" data-k="${k}" aria-label="${T('Pijl {0}: {1}', i + 1, name(d))}">${name(d)}</button>`).join('') + `<button class="btn bare" data-k="x">${T('Anders')}</button>`;
+  e.onclick = x => { const b = x.target.closest('[data-k]'); if (!b || b === e) return; if (b.dataset.k === 'x') fixDart(i); else settle(i, doubt[i][b.dataset.k]); };
+}
+// Antwoord op de vraag. Waren de pijlen er al uit, dan is de beurt daarna klaar.
+function settle(i, d) {
+  if (!setDart(S.g, i, d)) return; doubt[i] = false; for (const k in doubt) if (k >= S.g.cur.length) delete doubt[k];
+  if (unsure() < 0) { if (closing) return finishVisit(); queue.splice(0).forEach(autoDart); } changed();
 }
 // Rekenmachine: totaal van de beurt
 function calc() {
@@ -356,15 +377,15 @@ function calc() {
 }
 document.addEventListener('keydown', e => { const c = $('.calc'); if (!c || $('.sheet') || e.metaKey || e.ctrlKey) return; const k = /^\d$/.test(e.key) ? e.key : { Backspace: 'del', Enter: 'ok' }[e.key]; if (k) { e.preventDefault(); c.press(k); } });
 // Toetsenbord bij camera: Enter = volgende, Backspace = herstel, M = mis
-document.addEventListener('keydown', e => { if (screen !== 'play' || S?.hand || $('.sheet') || e.metaKey || e.ctrlKey || e.repeat || e.target.closest?.('button, .bed')) return; const b = $({ Enter: '#next', Backspace: '#undo', m: '#miss', M: '#miss' }[e.key] || '#geen'); if (b && !b.disabled) { e.preventDefault(); b.click(); } });
+document.addEventListener('keydown', e => { if (screen !== 'play' || S?.hand || $('.sheet') || e.metaKey || e.ctrlKey || e.repeat || e.target.closest?.('button, .bed')) return; const b = !$('#ask')?.hidden && /^([1-3]|Enter)$/.test(e.key) ? $(`#ask [data-k="${e.key === 'Enter' ? 0 : e.key - 1}"]`) : $({ Enter: '#next', Backspace: '#undo', m: '#miss', M: '#miss' }[e.key] || '#geen'); if (b && !b.disabled) { e.preventDefault(); b.click(); } });
 function changed() { push(); refresh(); const s = derive(S.g); if (s.cur?.full && mine(s) && !useCam()) { stopTimers(); later(finishVisit, 1700); } if (s.cur?.full && demo && cam?.demo && useCam() && mine(s)) later(() => demo.clear(), 1500); }
 function autoDart(e) {
   const s = derive(S.g); if (!mine(s)) { if (S.mode === 'bot') queue.push(e); return; }
-  if (s.cur.full) return; doubt[S.g.cur.length] = e.near <= 2 || e.conf < .35; addDart(S.g, e.score); navigator.vibrate?.(30); changed();
+  if (s.cur.full || closing) { if (unsure() >= 0) queue.push(e); return; } doubt[S.g.cur.length] = options(e.guess); addDart(S.g, e.score); navigator.vibrate?.(30); changed();
 }
 function manualDart(d) { if (!mine(derive(S.g)) || !addDart(S.g, d)) return; doubt[S.g.cur.length - 1] = false; changed(); }
 function finishVisit() {
-  const s = derive(S.g); if (!mine(s) || s.winner >= 0) return; stopTimers(); endVisit(S.g); doubt = {}; push(); refresh();
+  const s = derive(S.g); if (!mine(s) || s.winner >= 0) return; stopTimers(); endVisit(S.g); doubt = {}; closing = false; push(); refresh();
   const n = derive(S.g); if (screen === 'play' && queue.length && mine(n)) queue.splice(0).forEach(autoDart);
 }
 let botBusy = false;
@@ -396,7 +417,7 @@ function sheet(title, fill, cls = '') {
 }
 function fixDart(i) {
   const s = derive(S.g); if (!mine(s) || i > S.g.cur.length || (i === S.g.cur.length && s.cur.full)) return; stopTimers();
-  sheet(T('Pijl {0}', i + 1), (b, close) => b.append(pad(d => { close(); if (setDart(S.g, i, d)) { doubt[i] = false; changed(); } })));
+  sheet(T('Pijl {0}', i + 1), (b, close) => b.append(pad(d => { close(); settle(i, d); })));
 }
 function menu() {
   sheet(T('Wedstrijd'), (b, close) => {
@@ -422,7 +443,7 @@ function ended() {
 function leave() {
   stopTimers(); if (link) { link.send({ t: 'bye' }); link.close(true); link = null; } linkState = ''; remote = remoteView = null; if (rvEl) rvEl.srcObject = null;
   cam?.stop(); cam = null; micTrack?.stop(); micTrack = null; if (demo) { clearInterval(demo.timer); demo = null; }
-  S = null; queue = []; doubt = {}; botHoles = []; botBusy = false; stageKind = ''; wake?.release?.(); wake = null; window.speechSynthesis?.cancel();
+  S = null; queue = []; doubt = {}; closing = false; botHoles = []; botBusy = false; stageKind = ''; wake?.release?.(); wake = null; window.speechSynthesis?.cancel();
 }
 function boot() { const c = cleanCode(location.hash.slice(1)); if (c.length === 6) join(c); else home(); }
 window.addEventListener('hashchange', () => { if (!S) boot(); });
