@@ -22,17 +22,24 @@
 <script>
 // Start de app niet, dan heeft de browser oude en nieuwe bestanden door elkaar. Een keer alles vers ophalen en herladen.
 (function () {
-  var done = false;
+  var done = false, seen = [];
   function started() { return document.querySelector('#app > :not(noscript)'); }
+  // Welk bestand doet het niet, en waarom? Komt onder de knop te staan.
+  function why() {
+    var p = document.createElement('p'); p.style.cssText = 'padding:16px;user-select:text;-webkit-user-select:text'; document.getElementById('app').appendChild(p);
+    var names = 'board numbers dart vision camera rules bot net remote party sim demo art caller i18n app'.split(' '), bad = [];
+    var say = function () { p.textContent = seen.concat(bad).slice(0, 6).join(' | ') || '...'; }; say();
+    names.reduce(function (q, n) { return q.then(function () { return import('./js/' + n + '.js').catch(function (e) { bad.push(n + ': ' + (e && e.message || e)); say(); }); }); }, Promise.resolve()).then(function () { bad.push(navigator.userAgent.split(' ').slice(-1)[0]); say(); });
+  }
   function heal() {
     if (done || started()) return; done = true; var again = false;
     try { again = Date.now() - (+sessionStorage.getItem('tops.heal') || 0) < 60000; sessionStorage.setItem('tops.heal', Date.now()); } catch (e) { again = true; }
-    if (again) { var nl = /^nl/i.test(navigator.language), b = document.createElement('button'); b.className = 'btn go'; b.textContent = nl ? 'Tops start niet. Opnieuw laden' : 'Tops did not start. Reload'; b.onclick = function () { try { sessionStorage.removeItem('tops.heal'); } catch (e) { /* mag */ } location.reload(); }; document.getElementById('app').appendChild(b); return; }
+    if (again) { var nl = /^nl/i.test(navigator.language), b = document.createElement('button'); b.className = 'btn go'; b.textContent = nl ? 'Tops start niet. Opnieuw laden' : 'Tops did not start. Reload'; b.onclick = function () { try { sessionStorage.removeItem('tops.heal'); } catch (e) { /* mag */ } location.reload(); }; document.getElementById('app').appendChild(b); why(); return; }
     var files = performance.getEntriesByType('resource').map(function (r) { return r.name; }).filter(function (u) { return u.indexOf(location.origin) === 0; });
     var old = window.caches ? caches.keys().then(function (k) { return Promise.all(k.filter(function (n) { return n.indexOf('tops-') === 0; }).map(function (n) { return caches.delete(n); })); }) : Promise.resolve();
     old.catch(function () {}).then(function () { return Promise.all([location.href.split('#')[0]].concat(files).map(function (u) { return fetch(u, { cache: 'reload' }).catch(function () {}); })); }).then(function () { location.reload(); });
   }
-  addEventListener('error', function (e) { if (e.target && e.target.tagName === 'SCRIPT' || !started()) setTimeout(heal, 300); }, true);
+  addEventListener('error', function (e) { if (e.message) seen.push(e.message + ' (' + String(e.filename).split('/').pop() + ':' + e.lineno + ')'); if (e.target && e.target.tagName === 'SCRIPT' || !started()) setTimeout(heal, 300); }, true);
   addEventListener('load', function () { setTimeout(heal, 4000); });
 })();
 </script>

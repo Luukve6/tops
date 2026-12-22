@@ -1,5 +1,5 @@
 // Eerst het netwerk, anders de bewaarde versie: altijd actueel en ook offline te starten.
-const C = 'tops-24', F = ['./', 'index.html', 'css/tops.css', 'manifest.webmanifest', 'fonts/tops-cijfer.woff2', 'fonts/archivo.woff2', 'vendor/peerjs.min.js', 'vendor/qrcode.js', 'icons/logo.svg', 'icons/icon-192.png', ...['app', 'art', 'board', 'bot', 'caller', 'camera', 'dart', 'demo', 'i18n', 'net', 'numbers', 'party', 'remote', 'rules', 'sim', 'vision'].map(n => `js/${n}.js`)];
+const C = 'tops-25', F = ['./', 'index.html', 'css/tops.css', 'manifest.webmanifest', 'fonts/tops-cijfer.woff2', 'fonts/archivo.woff2', 'vendor/peerjs.min.js', 'vendor/qrcode.js', 'icons/logo.svg', 'icons/icon-192.png', ...['app', 'art', 'board', 'bot', 'caller', 'camera', 'dart', 'demo', 'i18n', 'net', 'numbers', 'party', 'remote', 'rules', 'sim', 'vision'].map(n => `js/${n}.js`)];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(F.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('tops-') && n !== C).map(n => caches.delete(n)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
