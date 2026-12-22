@@ -4,12 +4,14 @@ const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', PRE = 'tops-darts-v1-';
 export const makeCode = () => [...crypto.getRandomValues(new Uint8Array(6))].map(b => ABC[b % ABC.length]).join('');
 export const cleanCode = s => (s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
 
+// Vaste sleutel van dit toestel: wie herlaadt mag meteen terug op zijn eigen plek, een vreemde niet
+const KEY = (() => { try { let k = localStorage.getItem('tops.key'); if (!k) localStorage.setItem('tops.key', k = makeCode() + makeCode()); return k; } catch { return makeCode() + makeCode(); } })();
 export class Link {
   // on(type, data): status | message | stream
   constructor({ code, host, on, pre = PRE }) { Object.assign(this, { code, host, on, pre, stream: null, live: false, dead: false }); this.start(); this.beat = setInterval(() => this.pulse(), 2500); }
   status(s) { if (s !== this.state) { this.state = s; this.on('status', s); } }
   start() {
-    if (this.dead) return; clearTimeout(this.retry); this.peer?.destroy();
+    if (this.dead) return; clearTimeout(this.retry); this.began = Date.now(); this.peer?.destroy();
     const p = this.peer = this.host ? new Peer(this.pre + this.code) : new Peer();
     p.on('open', () => { if (p !== this.peer) return; this.status(this.host ? 'open' : 'connecting'); if (!this.host) this.dial(); });
     p.on('connection', c => { if (this.host && p === this.peer) this.adopt(c); });
@@ -18,26 +20,32 @@ export class Link {
     p.on('error', e => {
       if (p !== this.peer || this.dead) return;
       if (e.type === 'peer-unavailable') { this.status('missing'); this.again(4000, () => this.dial()); }
-      else if (e.type === 'unavailable-id') { this.status('busy'); this.again(5000, () => this.start()); }
+      else if (e.type === 'unavailable-id') { this.status('busy'); this.again(2500, () => this.start()); }
       else if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type)) { if (!this.live) this.status('offline'); this.again(4000, () => { if (!this.live) this.start(); }); }
       else if (e.type === 'browser-incompatible') this.status('unsupported');
     });
   }
   again(ms, f) { clearTimeout(this.retry); this.retry = setTimeout(f, ms); }
-  dial() { if (this.dead || this.live) return; this.adopt(this.peer.connect(this.pre + this.code, { reliable: true })); this.again(12000, () => { if (!this.live) { this.status('blocked'); this.start(); } }); }
+  dial() { if (this.dead || this.live) return; this.adopt(this.peer.connect(this.pre + this.code, { reliable: true, metadata: { key: KEY } })); this.again(12000, () => { if (!this.live) { this.status('blocked'); this.start(); } }); }
   adopt(c) {
     c.on('open', () => {
       // Een derde speler weigeren zolang de tegenstander er nog is
-      if (this.host && this.live && c.peer !== this.other && Date.now() - this.heard < 7000) { c.send({ t: 'full' }); setTimeout(() => c.close(), 500); return; }
+      if (this.host && this.live && c.peer !== this.other && !(c.metadata?.key && c.metadata.key === this.key) && Date.now() - this.heard < 7000) { c.send({ t: 'full' }); setTimeout(() => c.close(), 500); return; }
       if (this.conn && this.conn !== c) this.conn.close();
-      clearTimeout(this.retry); this.conn = c; this.other = c.peer; this.heard = Date.now(); this.live = true; this.status('live'); this.call();
+      clearTimeout(this.retry); this.conn = c; this.other = c.peer; this.key = c.metadata?.key; this.heard = Date.now(); this.live = true; this.status('live'); this.call();
     });
     c.on('data', m => { if (m?.t === 'full') { this.status('full'); this.close(true); return; } if (c !== this.conn) return; this.heard = Date.now(); if (m && typeof m === 'object' && m.t !== 'ping') this.on('message', m); });
     c.on('close', () => { if (c === this.conn) this.drop(); });
     c.on('error', () => { if (c === this.conn) this.drop(); });
   }
   drop() { if (!this.live || this.dead) return; this.live = false; this.conn = null; this.status('lost'); if (!this.host) this.again(1000, () => this.start()); }
-  pulse() { if (!this.live) return; this.send({ t: 'ping' }); if (Date.now() - this.heard > 9000) { this.conn?.close(); this.drop(); } }
+  // Weer internet: niet wachten op de volgende poging
+  nudge() { if (this.dead) return; if (!this.live) this.start(); else if (this.peer.disconnected && !this.peer.destroyed) this.peer.reconnect(); }
+  // Na wifi-verlies kan de verbinding met de bemiddelaar stilletjes dood zijn; dan opnieuw beginnen
+  pulse() {
+    if (!this.live) { const p = this.peer, t = Date.now() - this.began; if (!this.dead && navigator.onLine !== false && this.state !== 'unsupported' && ((t > 6000 && (p.destroyed || p.disconnected)) || (t > 15000 && !p.open))) this.start(); return; }
+    this.send({ t: 'ping' }); if (Date.now() - this.heard > 9000) { this.conn?.close(); this.drop(); }
+  }
   send(m) { if (this.live && this.conn?.open) this.conn.send(m); }
   setStream(s) { this.stream = s; if (this.live) this.call(); }
   call() {
