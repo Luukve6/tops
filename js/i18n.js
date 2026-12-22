@@ -1,6 +1,7 @@
-// Taal van dit toestel. Engels is standaard; Nederlands als het toestel op Nederlands staat
-// of in de Nederlandse tijdzone. De Nederlandse tekst is de sleutel. {0}, {1} zijn invulplekken.
+// Taal van dit toestel: Engels, Nederlands, Duits, Frans of Spaans. Engels is standaard. De Nederlandse tekst is de sleutel. {0}, {1} zijn invulplekken.
+import { MORE } from './talen.js';
 const EN = {
+  'Taal': 'Language', 'Computer': 'Computer', 'Camera': 'Camera', 'Start': 'Start', 'Menu': 'Menu', 'Triple': 'Triple',
   'Terug': 'Back', 'Potje darten?': 'Game of darts?', 'Jouw naam': 'Your name', 'Naam': 'Name',
   'Speel verder': 'Resume', 'Met een vriend, ver weg': 'With a friend, anywhere', 
   'Kies niveau 1 tot 10': 'Pick level 1 to 10', 'Samen': 'Together', 'Twee spelers, één bord': 'Two players, one board', 
@@ -33,14 +34,20 @@ const EN = {
   'Sluiten': 'Close', 'Microfoon': 'Microphone', 'Andere camera': 'Other camera', 'Stop potje': 'End game', 
   '{0} wint': '{0} wins', 'Onderdeel': 'Statistic', 'Gemiddelde': 'Average', 'Beste beurt': 'Best turn', 'Beste uitgooi': 'Best finish', 'Pijlen': 'Darts', 'Nog een keer': 'Again', 'Stoppen': 'Quit', 
 };
+export const LANGS = { en: 'English', nl: 'Nederlands', de: 'Deutsch', fr: 'Français', es: 'Español' };
+const COL = { fr: 0, es: 1, de: 2 };
+// Staat het toestel op een van onze talen, dan die; in Nederland krijgt een Engels toestel Nederlands
 export function detect(langs = navigator.languages || [navigator.language], zone = Intl.DateTimeFormat().resolvedOptions().timeZone) {
-  return (langs[0] || '').toLowerCase().startsWith('nl') || zone === 'Europe/Amsterdam' ? 'nl' : 'en';
+  const l = (langs[0] || '').toLowerCase().slice(0, 2); return l === 'nl' || l in COL ? l : zone === 'Europe/Amsterdam' ? 'nl' : 'en';
 }
 export let lang = 'en';
-export function setLang(l) { lang = l === 'nl' ? 'nl' : 'en'; if (globalThis.document) document.documentElement.lang = lang; }
-export const T = (k, ...a) => { const s = lang === 'nl' ? k : EN[k] ?? k; return a.length ? s.replace(/\{(\d)\}/g, (_, i) => a[i]) : s; };
+export function setLang(l) { lang = Object.hasOwn(LANGS, l) ? l : 'en'; if (globalThis.document) document.documentElement.lang = lang; }
+export const T = (k, ...a) => { const s = lang === 'nl' ? k : (lang in COL && MORE[k]?.[COL[lang]]) || (EN[k] ?? k); return a.length ? s.replace(/\{(\d)\}/g, (_, i) => a[i]) : s; };
 export const keys = Object.keys(EN);
-// Vlag van de gekozen taal
-export const flag = l => l === 'nl'
-  ? '<svg viewBox="0 0 30 20" aria-hidden="true"><path fill="#fff" d="M0 0h30v20H0z"/><path fill="#ae1c28" d="M0 0h30v6.67H0z"/><path fill="#21468b" d="M0 13.330h30V20H0z"/></svg>'
-  : '<svg viewBox="0 0 30 20" aria-hidden="true"><path fill="#012169" d="M0 0h30v20H0z"/><path stroke="#fff" stroke-width="4" d="m0 0 30 20M30 0 0 20"/><path stroke="#c8102e" stroke-width="1.500" d="m0 0 30 20M30 0 0 20"/><path stroke="#fff" stroke-width="6.670" d="M15 0v20M0 10h30"/><path stroke="#c8102e" stroke-width="4" d="M15 0v20M0 10h30"/></svg>';
+// Vlaggen
+const F = { nl: '<path fill="#fff" d="M0 0h30v20H0z"/><path fill="#ae1c28" d="M0 0h30v6.670H0z"/><path fill="#21468b" d="M0 13.330h30V20H0z"/>',
+  en: '<path fill="#012169" d="M0 0h30v20H0z"/><path stroke="#fff" stroke-width="4" d="m0 0 30 20M30 0 0 20"/><path stroke="#c8102e" stroke-width="1.500" d="m0 0 30 20M30 0 0 20"/><path stroke="#fff" stroke-width="6.670" d="M15 0v20M0 10h30"/><path stroke="#c8102e" stroke-width="4" d="M15 0v20M0 10h30"/>',
+  de: '<path d="M0 0h30v20H0z"/><path fill="#d00" d="M0 6.670h30V20H0z"/><path fill="#ffce00" d="M0 13.330h30V20H0z"/>',
+  fr: '<path fill="#fff" d="M0 0h30v20H0z"/><path fill="#0055a4" d="M0 0h10v20H0z"/><path fill="#ef4135" d="M20 0h10v20H20z"/>',
+  es: '<path fill="#c60b1e" d="M0 0h30v20H0z"/><path fill="#ffc400" d="M0 5h30v10H0z"/>' };
+export const flag = l => `<svg viewBox="0 0 30 20" aria-hidden="true">${F[l]}</svg>`;

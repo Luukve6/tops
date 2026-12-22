@@ -13,7 +13,7 @@ import { Demo } from './demo.js';
 import { Link, makeCode, cleanCode, readGame } from './net.js';
 import { mark, PIC, wall } from './art.js';
 import { lastCall, legCall, legFresh } from './caller.js';
-import { T, lang, setLang, detect, flag } from './i18n.js';
+import { T, lang, setLang, detect, flag, LANGS } from './i18n.js';
 
 const $ = (s, r = document) => r.querySelector(s), app = $('#app');
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -106,6 +106,10 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && (S
 /* ---------- Start ---------- */
 let stale = false;
 function renew() { if (stale && (screen === 'home' || screen === 'install') && document.activeElement?.tagName !== 'INPUT') location.reload(); }
+const LANG = () => `<button class="lang" id="lang" aria-haspopup="dialog" aria-label="${T('Taal')}: ${LANGS[lang]}">${flag(lang)}${lang.toUpperCase()}</button>`;
+function pickLang(redraw) {
+  sheet(T('Taal'), (b, close) => { for (const [l, n] of Object.entries(LANGS)) { const x = document.createElement('button'); x.className = 'btn tongue'; x.lang = l; x.setAttribute('aria-pressed', l === lang); x.innerHTML = `${flag(l)}<span>${n}</span>`; x.onclick = () => { close(); prefs.lang = l; save(); setLang(l); redraw(); $('#lang').focus(); }; b.append(x); } }, 'menu');
+}
 // Op een telefoon hoort Tops op het beginscherm: volledig scherm, eigen icoon. In de browser vragen we dat eerst.
 // Wie via een link of code binnenkomt, of nog een potje open heeft, gaat gewoon door.
 const APPLE = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), PHONE = APPLE || /Android/.test(navigator.userAgent);
@@ -117,11 +121,11 @@ function install() {
   const inside = /FBAN|FBAV|Instagram|Snapchat|TikTok|musical_ly/.test(navigator.userAgent); // browser binnen een andere app kan niets op het beginscherm zetten
   const li = (t, icon = '') => `<li>${icon}<span>${T(t)}</span></li>`;
   const steps = inside ? li(APPLE ? 'Open deze site in Safari.' : 'Open deze site in Chrome.') : APPLE ? li('Tik op Deel. Niet te zien? Tik eerst op de drie puntjes.', ICON.share) + li('Kies Zet op beginscherm.', ICON.plus) + li('Open Tops vanaf je beginscherm.', mark()) : li('Tik rechtsboven op de drie puntjes.', ICON.dots) + li('Kies Toevoegen aan startscherm.', ICON.plus) + li('Open Tops vanaf je startscherm.', mark());
-  show('install', `${wall()}<div class="page"><div class="brand">${mark()}<span>Tops</span><button class="lang" id="lang" aria-label="${lang === 'nl' ? 'Switch to English' : 'Schakel naar Nederlands'}">${flag(lang)}${lang.toUpperCase()}</button></div>
+  show('install', `${wall()}<div class="page"><div class="brand">${mark()}<span>Tops</span>${LANG()}</div>
     <h1>${installed ? T('Tops staat erop') : T('Zet Tops op je telefoon')}</h1><p class="lead">${installed ? T('Open Tops vanaf je startscherm.') : T('Dan werkt het als echte app, op je hele scherm.')}</p>
     ${installed ? '' : installer ? `<button class="btn go" id="put">${T('Installeren')}</button>` : `<ol class="put">${steps}</ol>`}
     <div class="end"><button class="btn bare" id="stay">${T('Toch in de browser')}</button></div></div>`);
-  on('#lang', () => { prefs.lang = lang === 'nl' ? 'en' : 'nl'; save(); setLang(prefs.lang); install(); $('#lang').focus(); });
+  on('#lang', () => pickLang(install));
   on('#put', async () => { const e = installer; installer = null; e.prompt(); await e.userChoice.catch(() => {}); if (screen === 'install') install(); });
   on('#stay', () => { inBrowser = true; home(); });
 }
@@ -129,40 +133,40 @@ function home() {
   if (stale) { screen = 'home'; return location.reload(); }
   leave(); const old = store.get('match', null), resume = old && Date.now() - old.at < 3 * 36e5;
   if (PHONE && !inBrowser && !resume && !isApp()) return install();
-  show('home', `${wall()}<div class="page"><div class="brand">${mark()}<span>Tops</span><button class="lang" id="lang" aria-label="${lang === 'nl' ? 'Switch to English' : 'Schakel naar Nederlands'}">${flag(lang)}${lang.toUpperCase()}</button></div>
+  show('home', `${wall()}<div class="page"><div class="brand">${mark()}<span>Tops</span>${LANG()}</div>
     <h1>${T('Potje darten?')}</h1>
     <label class="field"><span>${T('Jouw naam')}</span><input type="text" id="name" maxlength="14" autocomplete="nickname" placeholder="${T('Naam')}" value="${esc(prefs.name)}"></label>
     ${resume ? `<button class="btn go" id="resume">${T('Speel verder')}</button>` : ''}
     <div class="modes wide">
       <button class="pick" data-mode="online">${PIC.online}<span><b>Online</b><small>${T('Met een vriend, ver weg')}</small></span></button>
-      <button class="pick" data-mode="bot">${PIC.bot}<span><b>Computer</b><small>${T('Kies niveau 1 tot 10')}</small></span></button>
+      <button class="pick" data-mode="bot">${PIC.bot}<span><b>${T('Computer')}</b><small>${T('Kies niveau 1 tot 10')}</small></span></button>
       <button class="pick" data-mode="local">${PIC.local}<span><b>${T('Samen')}</b><small>${T('Twee spelers, één bord')}</small></span></button>
       <button class="pick" id="only">${PIC.cam}<span><b>${T('Alleen camera')}</b><small>${T('Dit toestel filmt, je telt op een ander')}</small></span></button>
     </div>
     <p class="lead end">${T('Gratis, zonder account.')}</p></div>`);
   $('#name').addEventListener('input', e => { prefs.name = e.target.value.trim(); save(); });
-  on('#lang', () => { prefs.lang = lang === 'nl' ? 'en' : 'nl'; save(); setLang(prefs.lang); home(); $('#lang').focus(); });
+  on('#lang', () => pickLang(home));
   on('[data-mode]', e => setup(e.dataset.mode)); on('#only', () => camJoin('')); on('#resume', () => restore(old));
 }
 const myName = () => prefs.name;
 // Zonder eigen naam: standaardnaam in de taal van dit toestel
-const who = i => S.g.players[i].name || (S.mode === 'local' ? T('Speler {0}', i + 1) : i === S.me ? T('Jij') : S.mode === 'bot' ? 'Computer' : T('Vriend'));
+const who = i => S.g.players[i].name || (S.mode === 'local' ? T('Speler {0}', i + 1) : i === S.me ? T('Jij') : S.mode === 'bot' ? T('Computer') : T('Vriend'));
 const name = d => d.v ? label(d) : T('Mis');
 
 function setup(mode) {
-  show('setup', `<div class="page">${head(`${{ online: 'Online', bot: 'Computer', local: T('Samen') }[mode]}`)}<div class="side">
+  show('setup', `<div class="page">${head(`${{ online: 'Online', bot: T('Computer'), local: T('Samen') }[mode]}`)}<div class="side">
     ${mode === 'bot' ? `<div class="level"><output id="avg"></output><p><b id="rank"></b><span id="ravg"></span></p><div class="slide"><button type="button" class="step" id="less" aria-label="${T('Lager')}">${ICON.minus}</button><input type="range" id="lvl" min="1" max="10" value="${prefs.bot}" aria-label="${T('Niveau van de computer')}"><button type="button" class="step" id="more" aria-label="${T('Hoger')}">${ICON.plus}</button></div></div>` : ''}
     ${mode === 'local' ? `<label class="field"><span>${T('Speler {0}', 2)}</span><input type="text" id="p2" maxlength="14" placeholder="${T('Naam')}"></label>` : ''}
     ${mode === 'online' ? `<button class="btn" id="join">${T('Ik heb een code')}</button>` : ''}
     </div><div class="opts wide">
-    <div class="opt"><span>${T('Tellen')}</span>${seg('count', [['cam', 'Camera'], ['phone', T('Telefoon')], ['hand', T('Zelf')]])}</div><p class="note tip" id="tip"></p>
+    <div class="opt"><span>${T('Tellen')}</span>${seg('count', [['cam', T('Camera')], ['phone', T('Telefoon')], ['hand', T('Zelf')]])}</div><p class="note tip" id="tip"></p>
     <div class="opt"><span>${T('Punten')}</span>${seg('start', [[301, 301], [501, 501], [701, 701]], 1)}</div>
     <div class="opt"><span>Legs</span>${seg('legs', [[1, 1], [2, 2], [3, 3], [5, 5]], 1)}</div>
     <div class="opt"><span>${T('Laatste pijl')}</span>${seg('out', [['double', T('Dubbel')], ['straight', T('Alles')]])}</div>
     <div class="flips">${flip('voice', T('Omroeper'))}
     ${flip('party', T('Winmuziek'))}
     ${mode === 'online' ? flip('talk', T('Praten')) : ''}</div>
-    </div><div class="end"><button class="btn go" id="go">${mode === 'online' ? T('Maak potje') : 'Start'}</button></div></div>`);
+    </div><div class="end"><button class="btn go" id="go">${mode === 'online' ? T('Maak potje') : T('Start')}</button></div></div>`);
   wireSeg(); if (prefs.voice) voice.load().catch(() => {}); on('#back', home); on('#join', () => join(''));
   if (mode === 'bot') {
     const l = $('#lvl'), f = () => {
@@ -225,7 +229,7 @@ function join(code) {
   leave(); show('join', `<form class="page" id="f">${head(T('Meedoen'))}
     <label class="field"><span>Code</span><input class="code" type="text" id="code" maxlength="7" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${esc(code)}"></label>
     <label class="field"><span>${T('Jouw naam')}</span><input type="text" id="name" maxlength="14" autocomplete="nickname" placeholder="${T('Naam')}" value="${esc(prefs.name)}"></label>
-    <div class="opt"><span>${T('Tellen')}</span>${seg('count', [['cam', 'Camera'], ['phone', T('Telefoon')], ['hand', T('Zelf')]])}</div>
+    <div class="opt"><span>${T('Tellen')}</span>${seg('count', [['cam', T('Camera')], ['phone', T('Telefoon')], ['hand', T('Zelf')]])}</div>
     <div class="flips">${flip('talk', T('Praten'))}</div>
     <div class="end"><p class="note" id="msg" role="status" hidden></p><button class="btn go">${T('Meedoen')}</button></div></form>`);
   wireSeg(); on('#back', () => { history.replaceState(null, '', location.pathname + location.search); home(); });
@@ -343,7 +347,7 @@ const camError = e => e.name === 'NotAllowedError' ? T('Camera is geblokkeerd. S
 const ZOOM = () => `<div class="zoom" role="group" aria-label="${T('Zoom')}"><button class="icon" data-z="-1" aria-label="${T('Uitzoomen')}">${ICON.minus}</button><output>1×</output><button class="icon" data-z="1" aria-label="${T('Inzoomen')}">${ICON.plus}</button></div>`;
 function zoomer(st, change, busy = () => false) {
   const el = $('.zoom', st), out = $('output', el), at = new Map(); let gap = 0, from = 1, wait = 0;
-  const show = () => { out.textContent = (Math.round(cam.look.z * 10) / 10).toLocaleString(lang === 'nl' ? 'nl' : 'en') + '×'; $('[data-z="-1"]', el).disabled = cam.look.z <= 1.01; $('[data-z="1"]', el).disabled = cam.look.z >= 7.99; };
+  const show = () => { out.textContent = (Math.round(cam.look.z * 10) / 10).toLocaleString(lang) + '×'; $('[data-z="-1"]', el).disabled = cam.look.z <= 1.01; $('[data-z="1"]', el).disabled = cam.look.z >= 7.99; };
   const set = z => { cam.look.z = Math.min(8, Math.max(1, z)); if (cam.look.z < 1.02) cam.look = { z: 1, x: .5, y: .5 }; show(); change(false); clearTimeout(wait); wait = setTimeout(async () => { if (!st.isConnected || !cam) return; await cam.setHard(busy() === 'ring' ? cam.hard : cam.look.z); if (st.isConnected && cam) change(true); }, 220); };
   el.addEventListener('click', e => { const b = e.target.closest('[data-z]'); if (b) set(cam.look.z * (b.dataset.z > 0 ? 1.4 : 1 / 1.4)); });
   st.addEventListener('wheel', e => { if (busy() === true) return; e.preventDefault(); set(cam.look.z * Math.exp(-e.deltaY * (e.ctrlKey ? .012 : .003))); }, { passive: false });
@@ -586,7 +590,7 @@ function botTurn() {
 function pad(pick) {
   let m = 1; const e = document.createElement('div'); e.className = 'pad';
   const nums = Array.from({ length: 20 }, (_, i) => 20 - i), rows = [0, 5, 10, 15].map(i => nums.slice(i, i + 5));
-  e.innerHTML = `<div class="seg" role="group">${[T('Enkel'), T('Dubbel'), 'Triple'].map((t, i) => `<button data-m="${i + 1}" aria-pressed="${i === 0}">${t}</button>`).join('')}</div><div class="rows">${rows.map(r => `<div class="kr">${r.map(n => `<button data-n="${n}">${n}</button>`).join('')}</div>`).join('')}</div><div class="fin"><button data-s="25,1">25</button><button data-s="25,2">Bull</button><button data-s="0,0">${T('Mis')}</button></div>`;
+  e.innerHTML = `<div class="seg" role="group">${[T('Enkel'), T('Dubbel'), T('Triple')].map((t, i) => `<button data-m="${i + 1}" aria-pressed="${i === 0}">${t}</button>`).join('')}</div><div class="rows">${rows.map(r => `<div class="kr">${r.map(n => `<button data-n="${n}">${n}</button>`).join('')}</div>`).join('')}</div><div class="fin"><button data-s="25,1">25</button><button data-s="25,2">Bull</button><button data-s="0,0">${T('Mis')}</button></div>`;
   const set = v => { m = v; e.querySelectorAll('[data-m]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.m === m)); };
   e.addEventListener('click', x => { const b = x.target.closest('button'); if (!b) return; if (b.dataset.m) return set(+b.dataset.m); if (b.dataset.n) { const k = m; set(1); pick(dart(+b.dataset.n, k)); } else { const [n, k] = b.dataset.s.split(',').map(Number); set(1); pick(dart(n, k)); } });
   return e;
@@ -602,7 +606,7 @@ function fixDart(i) {
   sheet(T('Pijl {0}', i + 1), (b, close) => b.append(pad(d => { close(); settle(i, d); })));
 }
 function menu() {
-  sheet('Menu', (b, close) => {
+  sheet(T('Menu'), (b, close) => {
     const f = document.createElement('div'); f.className = 'flips'; f.innerHTML = flip('voice', T('Omroeper')) + flip('party', T('Winmuziek')) + (micTrack ? flip('mic', T('Microfoon'), micTrack.enabled) : ''); b.append(f); wireFlip(f);
     const add = (t, f) => { const x = document.createElement('button'); x.className = 'btn'; x.textContent = t; x.onclick = () => { close(); f(); }; b.append(x); };
     if (!S.hand) add(T('Zelf tellen'), () => { cam.stop(); sendStream(); sendView(); play(); });
