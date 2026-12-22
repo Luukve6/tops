@@ -246,7 +246,7 @@ function align(done, auto = false) {
 
 /* ---------- Wedstrijd ---------- */
 const mine = s => S.mode === 'local' || s.turn === S.me;
-const WIDE = matchMedia('(min-width: 900px) and (min-height: 601px)');
+const WIDE = matchMedia('(min-width: 700px) and (min-height: 481px) and (min-aspect-ratio: 9/10)');
 WIDE.addEventListener('change', () => { if (screen === 'play' && !$('.sheet')) play(); });
 // Op smal scherm lopen de buitenste vakken door tot buiten beeld
 const beds = (e = WIDE.matches ? 1 : 1.5) => [0, 1, 2].map(i => { const d = Math.PI / 180, a = (i - 1) * 15.6 * d; return { a, d: arc(468, 520, a - 7.8 * d * (i === 0 ? e : 1), a + 7.8 * d * (i === 2 ? e : 1)), x: 195 + Math.sin(a) * 494, y: -438 + Math.cos(a) * 494 }; });
