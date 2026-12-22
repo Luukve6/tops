@@ -3,7 +3,7 @@ import { MORE } from './talen.js';
 const EN = {
   'Taal': 'Language', 'Computer': 'Computer', 'Camera': 'Camera', 'Start': 'Start', 'Menu': 'Menu', 'Triple': 'Triple',
   'Terug': 'Back', 'Potje darten?': 'Game of darts?', 'Jouw naam': 'Your name', 'Naam': 'Name',
-  'Speel verder': 'Resume', 'Met een vriend, ver weg': 'With a friend, anywhere', 
+  'Speel verder': 'Resume', 'Ieder op je eigen bord': 'Each on your own board', 
   'Kies niveau 1 tot 10': 'Pick level 1 to 10', 'Samen': 'Together', 'Twee spelers, één bord': 'Two players, one board', 
   'Gratis, zonder account.': 'Free, no account.', 
   'gooit {0} per beurt': 'throws {0} a turn', 'Niveau van de computer': 'Computer level', 'Lager': 'Lower', 'Hoger': 'Higher',

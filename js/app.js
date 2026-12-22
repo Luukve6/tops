@@ -166,7 +166,7 @@ function home() {
     <label class="field"><span>${T('Jouw naam')}</span><input type="text" id="name" maxlength="14" autocomplete="nickname" placeholder="${T('Naam')}" value="${esc(prefs.name)}"></label>
     ${resume ? `<button class="btn go" id="resume">${T('Speel verder')}</button>` : ''}
     <div class="modes wide">
-      <button class="pick" data-mode="online">${PIC.online}<span><b>Online</b><small>${T('Met een vriend, ver weg')}</small></span></button>
+      <button class="pick" data-mode="online">${PIC.online}<span><b>Online</b><small>${T('Ieder op je eigen bord')}</small></span></button>
       <button class="pick" data-mode="bot">${PIC.bot}<span><b>${T('Computer')}</b><small>${T('Kies niveau 1 tot 10')}</small></span></button>
       <button class="pick" data-mode="local">${PIC.local}<span><b>${T('Samen')}</b><small>${T('Twee spelers, één bord')}</small></span></button>
       <button class="pick" id="only">${PIC.cam}<span><b>${T('Alleen camera')}</b><small>${T('Dit toestel filmt, je telt op een ander')}</small></span></button>

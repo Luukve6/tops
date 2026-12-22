@@ -5,7 +5,7 @@ export const MORE = {
   'Jouw naam': ['Ton nom', 'Tu nombre', 'Dein Name'],
   'Naam': ['Nom', 'Nombre', 'Name'],
   'Speel verder': ['Reprendre', 'Seguir jugando', 'Weiterspielen'],
-  'Met een vriend, ver weg': ['Avec un ami, à distance', 'Con un amigo, a distancia', 'Mit Freunden, egal wo'],
+  'Ieder op je eigen bord': ['Chacun sur sa cible', 'Cada uno en su diana', 'Jeder an seinem Board'],
   'Computer': ['Ordinateur', 'Ordenador', 'Computer'],
   'Camera': ['Caméra', 'Cámara', 'Kamera'],
   'Start': ['Jouer', 'Empezar', 'Start'],
