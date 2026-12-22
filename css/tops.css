@@ -56,7 +56,7 @@ input.code { font: 400 28px/1 var(--num); text-transform: uppercase; min-height:
 .seg button:first-child { border-radius: var(--r) 0 0 var(--r); } .seg button:last-child { border-radius: 0 var(--r) var(--r) 0; }
 .seg button[aria-pressed=true] { background: var(--bone); color: var(--ink); }
 .seg.num button { font: 400 20px/1 var(--num); }
-.level { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 12px; } .level output { min-width: 3ch; } .level p b { display: block; color: var(--bone); font-size: 17px; font-weight: 650; }
+.level { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 12px; } .level output { min-width: 2ch; } .level p b { display: block; color: var(--bone); font-size: 17px; font-weight: 650; }
 .slide { grid-column: 1 / -1; display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 12px; align-items: center; margin-top: 8px; } .step { height: 44px; display: grid; place-items: center; background: var(--raise); } .step:active { background: var(--line); } .step:disabled { background: var(--panel); color: var(--mute); cursor: default; } .step svg { width: 20px; height: 20px; }
 .level output { font: 400 44px/1 var(--num); } .level p { color: var(--mute); }
 input[type=range] { width: 100%; height: 40px; background: none; appearance: none; -webkit-appearance: none; cursor: pointer; }

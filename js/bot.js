@@ -12,19 +12,18 @@ const AVG = {
   '701 double': [175.3, 175.2, 164.4, 154.8, 145.8, 137.2, 129.1, 116.5, 105.9, 97.6, 90, 84.2, 72.7, 61.9, 50.8, 42.7, 35.2, 28.5, 22, 16.3, 12, 8.7, 5.2, 3.4, 2.1],
   '701 straight': [175.3, 175.2, 164.3, 155, 146.7, 139.3, 131.9, 120.1, 110.1, 102.5, 95.8, 89.4, 78.1, 67.2, 56.2, 48.6, 42.5, 37.4, 32.6, 30, 26.3, 21.7, 16, 10.9, 7],
 };
-export const AVG_MIN = 10, AVG_MAX = 180;
+// Niveau 1 (heel slecht) tot en met 10 (heel erg goed): gemiddelde per beurt
+export const LEVELS = [10, 20, 30, 40, 50, 60, 72, 84, 100, 120];
 const row = (start, out) => AVG[`${start} ${out}`] || AVG[`501 ${out}`];
-// Hoogst haalbare gemiddelde: 501 kan niet sneller dan in 9 pijlen
-export const ceiling = (start, out) => row(start, out)[0];
 // Spreiding die bij het gekozen gemiddelde hoort
 export function spread(avg, start = 501, out = 'double') {
   const t = row(start, out); if (avg >= t[0]) return 0;
   for (let i = 1; i < t.length; i++) if (avg >= t[i]) { const d = t[i - 1] - t[i]; return d ? SPREAD[i] - (avg - t[i]) / d * (SPREAD[i] - SPREAD[i - 1]) : SPREAD[i]; }
   return SPREAD.at(-1);
 }
-// Bewaarde partijen van voor de vrije keuze hadden niveau 0 tot en met 9
+// Bewaarde partijen van eerdere versies hadden alleen een niveau, 0 tot en met 9
 export const oldLevel = l => [13, 20, 26, 32, 39, 48, 59, 70, 80, 93][l] ?? 40;
-export const rank = avg => avg < 25 ? 'Beginner' : avg < 45 ? 'Kroegspeler' : avg < 65 ? 'Clubspeler' : avg < 85 ? 'Topspeler' : avg < 105 ? 'Prof van tv' : avg < 135 ? 'Beter dan elke prof' : 'Bijna foutloos';
+export const rank = avg => avg < 25 ? 'Beginner' : avg < 45 ? 'Kroegspeler' : avg < 65 ? 'Clubspeler' : avg < 85 ? 'Topspeler' : avg < 105 ? 'Prof van tv' : 'Beter dan elke prof';
 export function aim(rem, left, out, s) {
   const r = route(rem, left, out); if (r) { const d = r.r[0]; return s > 30 && d.m === 3 ? dart(d.n, 1) : d; }
   // Geen uitgooi deze beurt: scoren, maar laat iets speelbaars over
