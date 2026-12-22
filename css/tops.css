@@ -97,6 +97,8 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 .marks .doubt rect { fill: var(--warn); } .marks .doubt :is(path, circle) { stroke: var(--warn); }
 .shot { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .steps { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; font-size: 16px; } .steps li::marker { color: var(--sky); font-weight: 600; } .tip { margin-top: -4px; }
+/* Op het beginscherm zetten */
+.put { list-style: none; margin: 0; padding: 0; display: grid; counter-reset: put; } .put li { display: flex; align-items: center; gap: 16px; min-height: 64px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 17px; } .put svg { flex: none; width: 28px; height: 28px; color: var(--sky); }
 /* Winmuziek: balkje onderin. YouTube wil de speler altijd in beeld, minstens 200 x 200; het pijltje maakt hem groot */
 .party { position: fixed; z-index: 5; left: 0; right: 0; bottom: 0; display: grid; justify-items: end; pointer-events: none; } .party > * { pointer-events: auto; }
 .tube { width: 200px; height: 200px; background: var(--panel); } .tube iframe { display: block; width: 100%; height: 100%; border: 0; } .big .tube { width: 100%; max-width: 720px; height: auto; aspect-ratio: 16 / 9; min-height: 200px; }

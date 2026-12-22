@@ -36,6 +36,8 @@ const useCam = () => !!cam?.H;
 // Zelfde lijn als de iconen op het startscherm
 const thin = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">${d}</svg>`;
 const ICON = {
+  share: thin('<path d="M12 15V3.500M7.500 7.500 12 3 16.500 7.500M8 10.500H5.500V21H18.500V10.500H16"/>'),
+  dots: thin('<path d="M12 5v.010M12 12v.010M12 19v.010" stroke-width="3" stroke-linecap="round"/>'),
   back: thin('<path d="M14.500 5 7.500 12 14.500 19"/>'),
   del: thin('<path d="M8.500 5.500H21V18.500H8.500L3 12ZM12 9.500 17 14.500M17 9.500 12 14.500"/>'),
   cam: thin('<path d="M3 7.500H7.500L9.500 4.500H14.500L16.500 7.500H21V19H3Z"/><circle cx="12" cy="13" r="3.250"/>'),
@@ -103,10 +105,30 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && (S
 
 /* ---------- Start ---------- */
 let stale = false;
-function renew() { if (stale && screen === 'home' && document.activeElement?.tagName !== 'INPUT') location.reload(); }
+function renew() { if (stale && (screen === 'home' || screen === 'install') && document.activeElement?.tagName !== 'INPUT') location.reload(); }
+// Op een telefoon hoort Tops op het beginscherm: volledig scherm, eigen icoon. In de browser vragen we dat eerst.
+// Wie via een link of code binnenkomt, of nog een potje open heeft, gaat gewoon door.
+const APPLE = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), PHONE = APPLE || /Android/.test(navigator.userAgent);
+const isApp = () => navigator.standalone === true || ['standalone', 'fullscreen', 'minimal-ui'].some(m => matchMedia(`(display-mode: ${m})`).matches);
+let installer = null, inBrowser = demoMode, installed = false;
+window.addEventListener('beforeinstallprompt', e => { if (!PHONE) return; e.preventDefault(); installer = e; if (screen === 'install') install(); });
+window.addEventListener('appinstalled', () => { installed = true; installer = null; if (screen === 'install') install(); });
+function install() {
+  const inside = /FBAN|FBAV|Instagram|Snapchat|TikTok|musical_ly/.test(navigator.userAgent); // browser binnen een andere app kan niets op het beginscherm zetten
+  const li = (t, icon = '') => `<li>${icon}<span>${T(t)}</span></li>`;
+  const steps = inside ? li(APPLE ? 'Open deze site in Safari.' : 'Open deze site in Chrome.') : APPLE ? li('Tik op Deel. Niet te zien? Tik eerst op de drie puntjes.', ICON.share) + li('Kies Zet op beginscherm.', ICON.plus) + li('Open Tops vanaf je beginscherm.', mark()) : li('Tik rechtsboven op de drie puntjes.', ICON.dots) + li('Kies Toevoegen aan startscherm.', ICON.plus) + li('Open Tops vanaf je startscherm.', mark());
+  show('install', `${wall()}<div class="page"><div class="brand">${mark()}<span>Tops</span><button class="lang" id="lang" aria-label="${lang === 'nl' ? 'Switch to English' : 'Schakel naar Nederlands'}">${flag(lang)}${lang.toUpperCase()}</button></div>
+    <h1>${installed ? T('Tops staat erop') : T('Zet Tops op je telefoon')}</h1><p class="lead">${installed ? T('Open Tops vanaf je startscherm.') : T('Dan werkt het als echte app, op je hele scherm.')}</p>
+    ${installed ? '' : installer ? `<button class="btn go" id="put">${T('Installeren')}</button>` : `<ol class="put">${steps}</ol>`}
+    <div class="end"><button class="btn bare" id="stay">${T('Toch in de browser')}</button></div></div>`);
+  on('#lang', () => { prefs.lang = lang === 'nl' ? 'en' : 'nl'; save(); setLang(prefs.lang); install(); $('#lang').focus(); });
+  on('#put', async () => { const e = installer; installer = null; e.prompt(); await e.userChoice.catch(() => {}); if (screen === 'install') install(); });
+  on('#stay', () => { inBrowser = true; home(); });
+}
 function home() {
   if (stale) { screen = 'home'; return location.reload(); }
   leave(); const old = store.get('match', null), resume = old && Date.now() - old.at < 3 * 36e5;
+  if (PHONE && !inBrowser && !resume && !isApp()) return install();
   show('home', `${wall()}<div class="page"><div class="brand">${mark()}<span>Tops</span><button class="lang" id="lang" aria-label="${lang === 'nl' ? 'Switch to English' : 'Schakel naar Nederlands'}">${flag(lang)}${lang.toUpperCase()}</button></div>
     <h1>${T('Potje darten?')}</h1>
     <label class="field"><span>${T('Jouw naam')}</span><input type="text" id="name" maxlength="14" autocomplete="nickname" placeholder="${T('Naam')}" value="${esc(prefs.name)}"></label>
