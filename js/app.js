@@ -254,7 +254,7 @@ function arc(r0, r1, a, b) { const p = (r, t) => `${(195 + Math.sin(t) * r).toFi
 
 function play() {
   stopTimers(); if (!S?.g) return home(); if (derive(S.g).winner >= 0) return ended();
-  if (cam) cam.paused = false; keepAwake(); botHoles = []; winSeen = -1;
+  if (cam) cam.paused = false; keepAwake(); botHoles = []; winSeen = -1; shownTurn = -1;
   const hand = S.hand = !useCam();
   // Overgestapt op zelf invoeren: volle beurt telt, halve beurt voer je opnieuw als totaal in
   if (hand && S.g.cur.length && mine(derive(S.g))) { if (derive(S.g).cur.full) endVisit(S.g); else { S.g.cur = []; S.g.rev++; } doubt = {}; push(); if (derive(S.g).winner >= 0) return ended(); }
@@ -276,7 +276,7 @@ function takeBack() { if (canUndo() && undo(S.g, t => S.mode === 'local' || t ==
 // Online mag je de pijlen van de ander niet weghalen
 const canUndo = () => { const g = S.g, s = derive(g); return mine(s) ? g.cur.length + g.visits.length > 0 : g.visits.length > 0 && (S.mode === 'bot' || !g.cur.length); };
 // Bovenste helft: eigen camera, camera van de tegenstander, getekend bord of toetsen
-let stageKind = '';
+let stageKind = '', shownTurn = -1;
 function stage(force) {
   const s = derive(S.g), me = mine(s), kind = me ? (S.hand ? 'pad' : 'cam') : S.mode === 'bot' ? 'bot' : remote ? 'remote' : 'wait';
   const box = $('#stage'); if (!box) return;
@@ -297,9 +297,9 @@ function chips() {
   const c = $('#chip'); if (!c) return; const s = derive(S.g), me = mine(s); let t, k = '';
   if (S.mode === 'online' && linkState !== 'live') { t = linkState === 'gone' ? T('Je vriend is weg') : linkState === 'lost' ? T('Verbinding weg, ik verbind opnieuw') : T('Wacht op je vriend'); k = 'wait'; }
   else if (!me) { t = T('{0} gooit', who(s.turn)); k = 'wait'; }
-  else if (S.hand) t = T('Tik je totaal in');
+  else if (S.hand) t = S.mode === 'local' ? T('{0} gooit', who(s.turn)) : T('Tik je totaal in');
   else if (status === 'lost') { t = T('Bord zoeken'); k = 'wait'; } else if (status === 'gone') { t = T('Bord kwijt, richt opnieuw'); k = 'wait'; }
-  else if (s.cur.full) t = T('Haal je pijlen eruit'); else if (status === 'moving') { t = T('Even stil'); k = 'wait'; } else if (status === 'ready') { t = demo && cam.demo ? T('Tik om te gooien') : T('Gooi maar'); k = 'set'; } else { t = T('Camera kijkt'); k = 'wait'; }
+  else if (s.cur.full) t = T('Haal je pijlen eruit'); else if (status === 'moving') { t = T('Even stil'); k = 'wait'; } else if (status === 'ready') { t = demo && cam.demo ? T('Tik om te gooien') : S.mode === 'local' ? T('{0} gooit', who(s.turn)) : T('Gooi maar'); k = 'set'; } else { t = T('Camera kijkt'); k = 'wait'; }
   c.textContent = t; c.className = 'chip ' + k;
 }
 function refresh(force) {
@@ -307,7 +307,7 @@ function refresh(force) {
   const me = mine(s), hint = r => { const t = routeText(r, s.left || 3, g.out); return t ? t.join('  ') : ''; };
   $('#tv').innerHTML = `<div class="head"><span>${g.legs > 1 ? T('Eerst tot {0}, leg {1}', g.legs, s.leg) : T('{0}, één leg', g.start)}</span><span>Legs</span><span>${T('Nog')}</span></div>` + g.players.map((p, i) => {
     const q = s.pl[i], now = i === s.turn, sub = now && S.hand && g.cur.length ? g.cur.map(name).join('  ') : now && !s.cur.full ? hint(s.cur.rem) || T('Gemiddeld {0}', q.avg.toFixed(1)) : now ? (s.cur.bust ? T('Kapot') : T('Gegooid {0}', s.cur.sum)) : q.last !== null ? T('Laatst {0}', q.last) : T('Gemiddeld {0}', q.avg.toFixed(1));
-    return `<div class="row ${now ? 'on' : ''}"${now ? ' aria-current="true"' : ''}><div class="who"><b>${esc(who(i))}</b><small>${sub}</small></div><div class="legs">${q.legs}</div><div class="rem">${now ? s.cur.rem : q.rem}</div></div>`;
+    return `<div class="row ${now ? 'on' : ''}"${now ? ' aria-current="true"' : ''}><div class="who">${now && S.mode === 'local' ? `<em>${T('Aan de beurt')}</em>` : ''}<b>${esc(who(i))}</b><small>${sub}</small></div><div class="legs">${q.legs}</div><div class="rem">${now ? s.cur.rem : q.rem}</div></div>`;
   }).join('');
   app.querySelectorAll('.bed').forEach((b, i) => { const d = g.cur[i]; b.setAttribute('class', `bed ${d ? 'in' : i === g.cur.length && !s.cur.full ? 'next' : ''} ${d && doubt[i] ? 'doubt' : ''}`); $('text', b).textContent = d ? name(d) : i + 1; b.setAttribute('aria-label', d ? T('Pijl {0}: {1}, wijzigen', i + 1, name(d)) : T('Pijl {0} invoeren', i + 1)); });
   if (!S.hand) { $('#undo').disabled = !canUndo(); $('#next').disabled = !me; $('#miss').disabled = !me || s.cur.full; }
@@ -317,7 +317,12 @@ function refresh(force) {
     call.innerHTML = !key ? '' : s.cur.bust ? `<div class="call bust"><b>${T('Kapot')}</b></div>` : s.cur.won ? `<div class="call win"><b>${T('Uit!')}</b></div>` : `<div class="call"><b>${s.cur.sum}</b></div>`;
     if (key) { const t = s.cur.bust ? 'No score' : s.cur.won ? 'Game shot' : s.cur.sum ? String(s.cur.sum) : 'No score'; say(t); announce(s.cur.bust ? T('Kapot') : s.cur.won ? T('Uit') : T('{0} gegooid', s.cur.sum)); }
   }
-  stage(force); chips();
+  // Samen op één bord: naam groot in beeld en omgeroepen bij elke wissel
+  if (S.mode === 'local' && !S.hand && shownTurn !== s.turn && !g.cur.length) {
+    call.innerHTML = `<div class="call turn"><b>${esc(who(s.turn))}</b><span>${T('Aan de beurt')}</span></div>`; say(`${g.players[s.turn].name || `Player ${s.turn + 1}`} to throw`);
+    const c = call.firstChild; setTimeout(() => c.remove(), 2000);
+  }
+  shownTurn = s.turn; stage(force); chips();
   if (S.mode === 'bot' && !me) botTurn();
 }
 // Rekenmachine: totaal van de beurt
