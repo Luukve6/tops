@@ -14,7 +14,7 @@ for (const [name, c] of Object.entries(cams)) {
   let e = 0; if (cal) for (let i = 0; i < 20; i++) { const p = [Math.sin(i * .314) * 168, Math.cos(i * .314) * 168], q = project(cam.H, ...p), r = unproject(cal.H, ...q); e = Math.max(e, Math.hypot(r[0] - p[0], r[1] - p[1])); }
   let o = 0, n = 0, m = 0, T = new Tracker(), clears = 0, visits = 12; const E = [];
   if (cal) { T.setBoard(truth ? cam.H : cal.H, w, h, { cx: w / 2, cy: h / 2, f: w * 1.3 });
-    let t = 0; const show = (img, g) => { let r = []; for (let k = 0; k < 6; k++) { const x = T.feed(toRGBA(img, w, h, { rnd, gain: g }), t += 90); if (x) r.push(x); } return r; };
+    let t = 0; const show = (img, g) => { let r = []; for (let k = 0; k < 9; k++) { const x = T.feed(toRGBA(img, w, h, { rnd, gain: g }), t += 90); if (x) r.push(x); } return r; };
     show(base, 1);
     for (let v = 0; v < visits; v++) {
       const img = base.slice();

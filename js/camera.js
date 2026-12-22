@@ -34,13 +34,13 @@ export class Camera {
     clearInterval(this.timer); const s = this.stream; this.stream = null; this.H = null; this.tracker.H = null;
     if (s && !this.demo) s.getTracks().forEach(t => t.stop()); this.video.srcObject = null;
   }
-  // Zoek het bord in het hele beeld. Geeft de zekerheid terug.
-  find() {
+  // Zoek het bord in het hele beeld. Geeft de zekerheid terug. keep: staat de camera nog bijna hetzelfde, dan blijft de 20 waar hij was.
+  find(keep) {
     if (!this.ready) return 0;
     const { videoWidth: w, videoHeight: h } = this.video, k = Math.min(1, 960 / Math.max(w, h)), W = Math.round(w * k), H = Math.round(h * k);
     this.c.width = W; this.c.height = H; this.x.drawImage(this.video, 0, 0, W, H);
-    const r = calibrate(this.x.getImageData(0, 0, W, H).data, W, H); if (!r) return 0;
-    this.found = remap(r.H, 0, 0, 1 / k); return r.conf;
+    const r = calibrate(this.x.getImageData(0, 0, W, H).data, W, H, keep && this.H ? remap(this.H, 0, 0, k) : undefined); if (!r) return 0;
+    this.found = remap(r.H, 0, 0, 1 / k); this.sure = r.turned; return r.conf;
   }
   // H in videopixels
   setBoard(H) {
@@ -57,7 +57,14 @@ export class Camera {
     const c = this.crop; if (this.c.width !== c.W || this.c.height !== c.H) { this.c.width = c.W; this.c.height = c.H; }
     this.x.fillStyle = '#000'; this.x.fillRect(0, 0, c.W, c.H); this.x.drawImage(v, -c.x * c.s, -c.y * c.s, v.videoWidth * c.s, v.videoHeight * c.s);
     const e = this.tracker.feed(this.x.getImageData(0, 0, c.W, c.H).data, performance.now());
+    if (e?.type === 'dart') e.shot = this.shot(e);
     if (e) this.on(e);
+  }
+  // Foto van het bord met deze pijl, in de scherpte van de camera. tip en tail in pixels van de foto.
+  shot(e) {
+    const { x, y, w, h, s } = this.crop, c = document.createElement('canvas'), k = Math.min(1, 1100 / Math.max(w, h)); c.width = Math.round(w * k); c.height = Math.round(h * k);
+    c.getContext('2d').drawImage(this.video, -x * k, -y * k, this.video.videoWidth * k, this.video.videoHeight * k);
+    const at = ([u, v]) => [u / s * k, v / s * k]; return { c, tip: at([e.u, e.v]), tail: at(e.tail), mm: Math.min(w, h) * k / 480 };
   }
   // Uitsnede rond het bord, als fractie van het beeld; gaat ook naar de tegenstander.
   view() {

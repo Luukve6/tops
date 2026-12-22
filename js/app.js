@@ -1,5 +1,6 @@
-import { options } from './guess.js';
-import { label, dart, MISS, project, fromPoints } from './board.js';
+import { options } from './dart.js';
+import { bounds, label, dart, MISS, project, fromPoints, unproject } from './board.js';
+import { turn } from './numbers.js';
 import { newGame, derive, addDart, setDart, endVisit, undo, routeText, route, addTotal, totalError } from './rules.js';
 import { throwDart, rank, oldLevel, LEVELS } from './bot.js';
 import { Camera, place } from './camera.js';
@@ -18,9 +19,10 @@ setLang(prefs.lang || detect()); // eigen keuze gaat voor; taal wordt nooit naar
 const demoMode = new URLSearchParams(location.search).has('demo');
 
 /* ---------- Toestand ---------- */
+const wipe = () => { doubt = {}; spots = {}; shots = {}; }; // kansen, plek en foto per pijl van deze beurt
 let S = null;       // sessie: { mode: bot|local|online, g, me, avg, code }
 let link = null, linkState = '', cam = null, demo = null, micTrack = null, remote = null, remoteView = null, remoteCam = false;
-let screen = '', timers = [], queue = [], doubt = {}, closing = false, status = '', winSeen = -1, wake = null;
+let screen = '', timers = [], queue = [], doubt = {}, spots = {}, shots = {}, closing = false, status = '', winSeen = -1, wake = null;
 const later = (f, ms) => { const t = setTimeout(f, ms); timers.push(t); return t; };
 const stopTimers = () => { timers.forEach(clearTimeout); timers = []; };
 const useCam = () => !!cam?.H;
@@ -213,7 +215,7 @@ function onCam(e) {
   if (e.type === 'moved') { recalibrate(); return; }
   if (screen !== 'play') return;
   if (e.type === 'moving') { status = 'moving'; return chips(); }
-  if (e.type === 'ready') status = 'ready';
+  if (['ready', 'still', 'removed'].includes(e.type)) status = 'ready';
   if (e.type === 'dart') { status = 'ready'; autoDart(e); }
   if (e.type === 'cleared') {
     status = 'ready'; const s = derive(S.g), me = mine(s) && S.g.cur.length; if (!closing) queue = [];
@@ -226,7 +228,7 @@ function recalibrate() {
   if (cam.finding) return; cam.finding = true; status = 'lost'; if (screen === 'play') chips(); let n = 0;
   const step = () => {
     if (!cam?.stream || screen !== 'play') { if (cam) cam.finding = false; return; }
-    const c = cam.find(); if (c > OK) { cam.setBoard(cam.found); cam.finding = false; status = 'ready'; sendView(); fit(); chips(); return; }
+    const c = cam.find(true); if (c > OK) { cam.finding = false; if (!cam.sure) return align(play, true, true); cam.setBoard(cam.found); status = 'ready'; sendView(); fit(); chips(); return; }
     if (++n === 8) { status = 'gone'; chips(); } later(step, n < 8 ? 700 : 1500); // blijft zelf zoeken
   };
   later(step, 600);
@@ -253,38 +255,46 @@ function cameraScreen(done) {
 }
 
 // auto: zodra het bord twee keer op dezelfde plek is gevonden, begint het spel vanzelf
-function align(done, auto = false) {
-  stopTimers(); cam.paused = true; let H = auto ? null : cam.H, manual = !auto && !!H, tries = 0, drag = -1, P, last = null;
+function align(done, auto = false, again = false) { // again: vanuit het spel, terug houdt de oude stand
+  stopTimers(); cam.paused = true; let H = auto ? null : cam.H, manual = false, tap = false, tries = 0, drag = -1, P, last = null;
   const mm = [[0, 170], [170, 0], [0, -170], [-170, 0]], names = [20, 6, 3, 11];
-  show('camset', `<div class="setup"><div class="stage" id="st"><svg class="over"></svg><div class="bar">${BACK()}</div></div><div class="tray"><h2 id="t" role="status"></h2><p class="lead" id="p"></p><button class="btn go" id="ok" hidden>${T('Klopt')}</button><div class="pair"><button class="btn" id="hand">${T('Zelf richten')}</button><button class="btn" id="turn" hidden>${T('Draai cijfers')}</button><button class="btn" id="skip">${T('Zelf tellen')}</button></div></div></div>`);
+  show('camset', `<div class="setup"><div class="stage" id="st"><svg class="over"></svg><div class="bar">${BACK()}</div></div><div class="tray"><h2 id="t" role="status"></h2><p class="lead" id="p"></p><div class="pair" id="yes" hidden><button class="btn go" id="ok">${T('Ja')}</button><button class="btn" id="no">${T('Nee')}</button></div><div class="pair" id="more"><button class="btn" id="hand">${T('Zelf richten')}</button><button class="btn" id="skip">${T('Zelf tellen')}</button></div></div></div>`);
   const st = $('#st'), svg = $('.over'); st.prepend(cam.video);
+  // Stappen: bord zoeken, dan "Klopt de 20?". Kon de app de cijfers niet lezen of zeg je nee, dan tik je zelf op de 20.
   const text = () => {
-    $('#ok').hidden = $('#turn').hidden = !manual; $('#hand').hidden = manual;
-    $('#t').textContent = manual ? T('Zet de ring op het bord') : H ? T('Bord gevonden') : T('Bord zoeken');
-    $('#p').textContent = manual ? T('Sleep de punten naar de buitenrand, 20 op 20.') : H ? T('Bijna klaar.') : tries > 6 ? T('Niet gevonden. Meer licht, hele bord in beeld.') : T('Hele bord in beeld.');
+    $('#yes').hidden = !H || tap; $('#more').hidden = !!H && !tap && !manual; $('#hand').hidden = manual;
+    $('#t').textContent = !H ? T('Bord zoeken') : tap ? T('Tik op de 20') : manual ? T('Zet de ring op het bord') : T('Klopt de 20?');
+    $('#p').textContent = !H ? (tries > 6 ? T('Niet gevonden. Meer licht, hele bord in beeld.') : T('Hele bord in beeld.')) : tap ? T('Tik in beeld op het vak van de 20.') : manual ? T('Sleep de punten naar de rand, 20 op 20.') : T('Het blauwe vak moet op de 20 liggen.');
   };
   const draw = () => {
-    P = place(cam.video, st, null); if (!H) { svg.innerHTML = ''; return; }
+    const V = cam.video, b = H && !manual && bounds(H, 235), W = V.videoWidth || 16, L = V.videoHeight || 9; // hele beeld, en zodra het bord er is: het hele bord
+    P = place(V, st, b ? [(b.x0 + b.x1) / 2 / W, (b.y0 + b.y1) / 2 / L, (b.x1 - b.x0) / W, (b.y1 - b.y0) / L] : [.5, .5, 1, 1], 0, manual ? 0 : 44); if (!H) { svg.innerHTML = ''; return; }
     const q = (x, y) => { const [u, v] = project(H, x, y); return [u * P.s + P.x, v * P.s + P.y]; };
     const ring = (r, c) => `<polygon class="ring ${c}" points="${Array.from({ length: 60 }, (_, i) => q(Math.sin(i * Math.PI / 30) * r, Math.cos(i * Math.PI / 30) * r).map(n => n.toFixed(1)).join()).join(' ')}"/>`;
-    svg.innerHTML = ring(170, 'main') + ring(162, '') + ring(107, '') + ring(99, '') + ring(15.9, '') + mm.map(([x, y], i) => { const a = q(x, y), t = q(x * 1.24, y * 1.24); return `<text x="${t[0]}" y="${t[1] + 7}">${names[i]}</text><circle class="grip" cx="${a[0]}" cy="${a[1]}" r="10"/><circle class="hit" data-i="${i}" cx="${a[0]}" cy="${a[1]}" r="26"/>`; }).join('');
+    // Vak van de 20 als vlak, zodat je in een oogopslag ziet of hij goed staat
+    const edge = (r, a, b) => Array.from({ length: 7 }, (_, i) => { const t = (a + (b - a) * i / 6) * Math.PI / 180; return q(Math.sin(t) * r, Math.cos(t) * r).map(n => n.toFixed(1)).join(); }).join(' ');
+    svg.innerHTML = (tap ? '' : `<polygon class="twenty" points="${edge(224, -9, 9)} ${edge(16, 9, -9)}"/>`) + ring(170, 'main') + (manual ? ring(162, '') + ring(107, '') + ring(99, '') + ring(15.9, '') : '')
+      + mm.map(([x, y], i) => { const a = q(x, y), t = q(x * 1.24, y * 1.24); return (!manual ? '' : `<text class="${i ? '' : 'big'}" x="${t[0]}" y="${t[1] + 7}">${names[i]}</text>`) + (manual ? `<circle class="grip" cx="${a[0]}" cy="${a[1]}" r="10"/><circle class="hit" data-i="${i}" cx="${a[0]}" cy="${a[1]}" r="26"/>` : ''); }).join('');
   };
   const same = (a, b) => mm.every(q => { const [u, v] = project(a, ...q), [x, y] = project(b, ...q); return Math.hypot(u - x, v - y) < cam.video.videoWidth * .012; });
   const look = () => {
     if (screen !== 'camset' || manual) return;
     const ok = cam.find() > OK; tries++;
-    if (ok && last && same(last, cam.found)) { H = cam.found; text(); draw(); later(use, 700); return; }
+    if (ok && last && same(last, cam.found)) { H = cam.found; tap = !cam.sure; text(); draw(); if (!tap) later(use, 4000); return; }
     last = ok ? cam.found : null; text(); later(look, ok ? 250 : 600);
   };
   const pts = () => mm.map(p => project(H, ...p));
-  svg.addEventListener('pointerdown', e => { const i = e.target.dataset.i; if (i === undefined) return; drag = +i; manual = true; svg.setPointerCapture(e.pointerId); });
+  svg.addEventListener('pointerdown', e => { const i = e.target.dataset.i; if (tap && H) { // dichtstbijzijnde vak met de kleur van de 20
+      const b = st.getBoundingClientRect(), [x, y] = unproject(H, (e.clientX - b.left - P.x) / P.s, (e.clientY - b.top - P.y) / P.s); if (Math.hypot(x, y) < 20) return;
+      const step = manual ? 1 : 2; H = turn(H, Math.round(Math.atan2(x, y) / (Math.PI / 10) / step) * step); tap = false; text(); draw(); return; }
+    if (i === undefined) return; drag = +i; svg.setPointerCapture(e.pointerId); });
   svg.addEventListener('pointermove', e => { if (drag < 0) return; const b = st.getBoundingClientRect(), q = pts(); q[drag] = [(e.clientX - b.left - P.x) / P.s, (e.clientY - b.top - P.y) / P.s]; const G = fromPoints(mm, q); if (G) { H = G; draw(); } });
   for (const n of ['pointerup', 'pointercancel']) svg.addEventListener(n, () => { drag = -1; });
-  on('#hand', () => { stopTimers(); manual = true; if (!H) { const { videoWidth: w, videoHeight: h } = cam.video, r = Math.min(w, h) * .33; H = [r, 0, w / 2, 0, -r, h / 2, 0, 0]; } text(); draw(); });
-  on('#turn', () => { manual = true; const a = Math.PI / 10, c = Math.cos(a), s = Math.sin(a); H = [H[0] * c + H[1] * -s, H[0] * s + H[1] * c, H[2], H[3] * c + H[4] * -s, H[3] * s + H[4] * c, H[5], H[6] * c + H[7] * -s, H[6] * s + H[7] * c]; text(); draw(); });
+  on('#hand', () => { stopTimers(); manual = true; tap = false; if (!H) { const { videoWidth: w, videoHeight: h } = cam.video, r = Math.min(w, h) * .33; H = [r, 0, w / 2, 0, -r, h / 2, 0, 0]; } text(); draw(); });
+  on('#no', () => { stopTimers(); tap = true; text(); draw(); });
   const out = () => { stopTimers(); cam.paused = false; sendView(); done(); };
   const use = () => { if (screen !== 'camset' || !H) return; cam.setBoard(H); status = ''; out(); };
-  on('#ok', use); on('#back', () => { if (cam.H && !auto) return out(); cam.stop(); sendStream(); S?.g?.rev || S?.mode === 'online' ? out() : home(); }); on('#skip', () => { cam.stop(); sendStream(); out(); });
+  on('#ok', use); on('#back', () => { if (cam.H && (again || !auto)) return out(); cam.stop(); sendStream(); S?.g?.rev || S?.mode === 'online' ? out() : home(); }); on('#skip', () => { cam.stop(); sendStream(); out(); });
   text(); draw(); if (!manual) later(look, 250);
 }
 
@@ -301,7 +311,7 @@ function play() {
   if (cam) cam.paused = false; keepAwake(); winSeen = -1; shownTurn = -1;
   const hand = S.hand = !useCam();
   // Overgestapt op zelf invoeren: volle beurt telt, halve beurt voer je opnieuw als totaal in
-  if (hand && S.g.cur.length && mine(derive(S.g))) { if (derive(S.g).cur.full) endVisit(S.g); else { S.g.cur = []; S.g.rev++; } doubt = {}; closing = false; push(); if (derive(S.g).winner >= 0) return ended(); }
+  if (hand && S.g.cur.length && mine(derive(S.g))) { if (derive(S.g).cur.full) endVisit(S.g); else { S.g.cur = []; S.g.rev++; } wipe(); closing = false; push(); if (derive(S.g).winner >= 0) return ended(); }
   const bar = `<div class="bar">${BACK()}<span class="chip" id="chip" role="status"></span><button class="icon" id="camb" aria-label="${hand ? T('Camera gebruiken') : T('Bord opnieuw zoeken')}">${ICON.cam}</button><button class="icon" id="menu" aria-label="Menu">${ICON.menu}</button></div>`;
   if (hand) show('play', `<div class="match hand">${bar}<section class="low"><div class="board" id="tv"></div></section><section class="desk"><div id="stage"></div><div id="call"></div></section></div>`);
   else {
@@ -313,10 +323,10 @@ function play() {
   on('.bed', e => fixDart(+e.dataset.i)); on('.bed', (e, k) => { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); fixDart(+e.dataset.i); } }, 'keydown');
   on('#undo', takeBack); on('#back', home);
   on('#miss', () => manualDart(MISS)); on('#next', () => { if (mine(derive(S.g))) finishVisit(); });
-  on('#camb', () => cam?.stream ? align(play) : cameraScreen(play)); on('#menu', menu);
+  on('#camb', () => cam?.stream ? align(play, true, true) : cameraScreen(play)); on('#menu', menu);
   refresh(true);
 }
-function takeBack() { if (canUndo() && undo(S.g, t => S.mode === 'local' || t === S.me)) { stopTimers(); doubt = {}; closing = false; queue = []; push(); refresh(true); } }
+function takeBack() { if (canUndo() && undo(S.g, t => S.mode === 'local' || t === S.me)) { stopTimers(); wipe(); closing = false; queue = []; push(); refresh(true); } }
 // Online mag je de pijlen van de ander niet weghalen
 const canUndo = () => { const g = S.g, s = derive(g); return mine(s) ? g.cur.length + g.visits.length > 0 : g.visits.length > 0 && (S.mode === 'bot' || !g.cur.length); };
 // De ander gooit en er is geen beeld: naam, pijlen en totaal groot in beeld
@@ -332,14 +342,34 @@ function stage(force) {
   if (kind === 'other') { box.innerHTML = otherPanel(s); stageKind = kind; return; }
   if (kind === stageKind && !force) return; stageKind = kind;
   if (kind === 'pad') { box.innerHTML = ''; box.append(calc()); return; }
-  box.innerHTML = '<div class="stage"></div>'; const st = $('.stage', box);
-  if (kind === 'cam') { st.append(cam.video); cam.video.play().catch(() => {}); if (demo && cam.demo) st.addEventListener('pointerdown', e => { const b = st.getBoundingClientRect(), P = st._p; demo.throwPx((e.clientX - b.left - P.x) / P.s, (e.clientY - b.top - P.y) / P.s); }); }
-  else { const v = rv(); st.append(v); v.play().catch(() => {}); }
+  box.innerHTML = '<div class="stage"><svg class="over marks" aria-hidden="true"></svg></div>'; const st = $('.stage', box);
+  if (kind === 'cam') { st.prepend(cam.video); cam.video.play().catch(() => {}); if (demo && cam.demo) st.addEventListener('pointerdown', e => { const b = st.getBoundingClientRect(), P = st._p; demo.throwPx((e.clientX - b.left - P.x) / P.s, (e.clientY - b.top - P.y) / P.s); }); }
+  else { const v = rv(); st.prepend(v); v.play().catch(() => {}); }
   fit();
 }
 let rvEl; function rv() { rvEl ||= Object.assign(document.createElement('video'), { playsInline: true, autoplay: true }); rvEl.setAttribute('playsinline', ''); if (rvEl.srcObject !== remote) { rvEl.srcObject = remote; rvEl.onresize = rvEl.onloadedmetadata = fit; } return rvEl; }
-function fit() { const st = $('#stage .stage'), v = st && $('video', st); if (v) st._p = place(v, st, v === rvEl ? remoteView : cam?.view(), S.hand ? 0 : ($('.beds')?.getBoundingClientRect().height || 0) * .64, S.hand ? 0 : 44); }
+function fit() { const st = $('#stage .stage'), v = st && $('video', st); if (v) st._p = place(v, st, v === rvEl ? remoteView : cam?.view(), S.hand ? 0 : ($('.beds')?.getBoundingClientRect().height || 0) * .64, S.hand ? 0 : 44); marks(); photo(); }
 window.addEventListener('resize', () => { if (screen === 'play') fit(); });
+// Op het levende beeld: waar de 20 zit, en bij elke gevonden pijl wat de app telt
+function marks() {
+  const e = $('#stage .marks'), P = $('#stage .stage')?._p; if (!e) return; if (!P || !cam?.H || !mine(derive(S.g)) || stageKind !== 'cam') { e.innerHTML = ''; return; }
+  const at = (x, y) => { const [u, v] = project(cam.H, x, y); return [u * P.s + P.x, v * P.s + P.y]; }, t = at(0, 197), used = [];
+  e.innerHTML = `<text class="n20" x="${t[0].toFixed(1)}" y="${(t[1] + 6).toFixed(1)}">20</text>` + S.g.cur.map((d, i) => {
+    if (!spots[i]) return ''; const [x, y] = at(...spots[i]), txt = name(d), w = 14 + txt.length * 11; let lx = x + (x > e.clientWidth / 2 ? -1 : 1) * (w / 2 + 18), ly = y; while (used.some(q => Math.abs(q[1] - ly) < 27 && Math.abs(q[0] - lx) < 70)) ly += 28; used.push([lx, ly]);
+    return `<g class="${doubt[i] ? 'doubt' : ''}"><path d="M${x} ${y}L${lx} ${ly}"/><circle cx="${x}" cy="${y}" r="5"/><rect x="${lx - w / 2}" y="${ly - 13}" width="${w}" height="26"/><text x="${lx}" y="${ly + 7}">${txt}</text></g>`;
+  }).join('');
+}
+// Bij een vraag: stilstaande foto, ingezoomd op die ene pijl, de rest donker
+function photo() {
+  const box = $('#stage'), i = S?.g && !S.hand && mine(derive(S.g)) ? unsure() : -1, s = shots[i]; let c = $('.shot', box); if (!s) { c?.remove(); return; }
+  if (!c) { c = document.createElement('canvas'); c.className = 'shot'; box.append(c); } c.setAttribute('role', 'img'); c.setAttribute('aria-label', T('Foto van pijl {0}', i + 1));
+  const W = box.clientWidth, H = box.clientHeight, r = devicePixelRatio || 1, low = ($('.beds')?.getBoundingClientRect().height || 0) * .64, top = 48; c.width = W * r; c.height = H * r;
+  const x = c.getContext('2d'), [a, b] = s.tip, [p, q] = s.tail, len = Math.hypot(p - a, q - b), k = Math.min(W, H - low - top) / Math.max(len + 75 * s.mm, 105 * s.mm), X = u => (u - (a * .6 + p * .4)) * k + W / 2, Y = v => (v - (b * .6 + q * .4)) * k + top + (H - low - top) / 2;
+  x.scale(r, r); const css = getComputedStyle(document.documentElement), tint = v => css.getPropertyValue(v).trim(); x.fillStyle = tint('--ink'); x.fillRect(0, 0, W, H); x.imageSmoothingQuality = 'high'; x.drawImage(s.c, X(0), Y(0), s.c.width * k, s.c.height * k);
+  const rad = 24 * s.mm * k, hole = new Path2D(), g = Math.atan2(Y(q) - Y(b), X(p) - X(a)); hole.rect(0, 0, W, H); hole.moveTo(X(a) + Math.cos(g + Math.PI / 2) * rad, Y(b) + Math.sin(g + Math.PI / 2) * rad); hole.arc(X(a), Y(b), rad, g + Math.PI / 2, g - Math.PI / 2); hole.arc(X(p), Y(q), rad, g - Math.PI / 2, g + Math.PI / 2); hole.closePath();
+  x.fillStyle = tint('--shade'); x.globalAlpha = .72; x.fill(hole, 'evenodd'); x.globalAlpha = 1;
+  x.lineWidth = 3; x.strokeStyle = tint('--warn'); x.beginPath(); x.arc(X(a), Y(b), Math.max(11, 7 * s.mm * k), 0, 7); x.stroke();
+}
 
 function chips() {
   const c = $('#chip'); if (!c) return; const s = derive(S.g), me = mine(s); let t, k = '';
@@ -348,7 +378,7 @@ function chips() {
   else if (S.hand) t = S.mode === 'local' ? T('{0} gooit', who(s.turn)) : T('Jij gooit');
   else if (status === 'lost') { t = T('Bord zoeken'); k = 'wait'; } else if (status === 'gone') { t = T('Bord kwijt'); k = 'wait'; }
   else if (unsure() >= 0) { t = T('Wat was pijl {0}?', unsure() + 1); k = 'ask'; } else if (s.cur.full) t = T('Pak je pijlen'); else if (status === 'moving') { t = T('Even stil'); k = 'wait'; } else if (status === 'ready') { t = demo && cam.demo ? T('Tik om te gooien') : S.mode === 'local' ? T('{0} gooit', who(s.turn)) : T('Jij gooit'); k = 'set'; } else { t = T('Momentje'); k = 'wait'; }
-  c.textContent = t; c.className = 'chip ' + k;
+  c.textContent = t; c.className = 'chip ' + k; marks(); photo();
 }
 function refresh(force) {
   if (screen !== 'play') return; callOut(); const g = S.g, s = derive(g); if (s.winner >= 0) return ended();
@@ -411,11 +441,11 @@ document.addEventListener('keydown', e => { if (screen !== 'play' || S?.hand || 
 function changed() { push(); refresh(); const s = derive(S.g); if (s.cur?.full && mine(s) && !useCam()) { stopTimers(); later(finishVisit, 1700); } if (s.cur?.full && demo && cam?.demo && useCam() && mine(s)) later(() => demo.clear(), 1500); }
 function autoDart(e) {
   const s = derive(S.g); if (!mine(s)) { if (S.mode === 'bot') queue.push(e); return; }
-  if (s.cur.full || closing) { if (unsure() >= 0) queue.push(e); return; } doubt[S.g.cur.length] = options(e.guess); addDart(S.g, e.score); navigator.vibrate?.(30); changed();
+  if (s.cur.full || closing) { if (unsure() >= 0) queue.push(e); return; } const i = S.g.cur.length; doubt[i] = options(e.guess); spots[i] = [e.x, e.y]; shots[i] = e.shot; addDart(S.g, e.score); navigator.vibrate?.(30); changed();
 }
-function manualDart(d) { if (!mine(derive(S.g)) || !addDart(S.g, d)) return; doubt[S.g.cur.length - 1] = false; changed(); }
+function manualDart(d) { if (!mine(derive(S.g)) || !addDart(S.g, d)) return; const i = S.g.cur.length - 1; doubt[i] = false; delete spots[i]; delete shots[i]; changed(); }
 function finishVisit() {
-  const s = derive(S.g); if (!mine(s) || s.winner >= 0) return; stopTimers(); endVisit(S.g); doubt = {}; closing = false; push(); refresh();
+  const s = derive(S.g); if (!mine(s) || s.winner >= 0) return; stopTimers(); endVisit(S.g); wipe(); closing = false; push(); refresh();
   const n = derive(S.g); if (screen === 'play' && queue.length && mine(n)) queue.splice(0).forEach(autoDart);
 }
 // De computer gooit in het tempo van een echte speler: eerst praat de omroeper uit, dan loopt hij naar de lijn,
@@ -484,7 +514,7 @@ function ended() {
 function leave() {
   stopTimers(); if (link) { link.send({ t: 'bye' }); link.close(true); link = null; } linkState = ''; remote = remoteView = null; if (rvEl) rvEl.srcObject = null;
   cam?.stop(); cam = null; micTrack?.stop(); micTrack = null; if (demo) { clearInterval(demo.timer); demo = null; }
-  S = null; queue = []; doubt = {}; closing = false; botBusy = false; stageKind = ''; wake?.release?.(); wake = null; hush();
+  S = null; queue = []; wipe(); closing = false; botBusy = false; stageKind = ''; wake?.release?.(); wake = null; hush();
 }
 function boot() { const c = cleanCode(location.hash.slice(1)); if (c.length === 6) join(c); else home(); }
 window.addEventListener('hashchange', () => { if (!S) boot(); });
