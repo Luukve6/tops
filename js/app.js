@@ -52,18 +52,39 @@ function show(name, html) {
 window.addEventListener('popstate', () => { if (screen === 'home' || !screen) return; history.pushState({ in: 1 }, ''); const x = $('.sheet .shut') || $('#back'); x?.click(); });
 const on = (sel, f, ev = 'click') => app.querySelectorAll(sel).forEach(e => e.addEventListener(ev, x => f(e, x)));
 const seg = (key, opts, num) => `<div class="seg ${num ? 'num' : ''}" role="group">${opts.map(([v, t]) => `<button type="button" data-seg="${key}" data-v="${v}" aria-pressed="${String(prefs[key]) === String(v)}">${t}</button>`).join('')}</div>`;
-function wireSeg() { on('[data-seg]', e => { const k = e.dataset.seg, v = e.dataset.v; prefs[k] = v === 'true' ? true : v === 'false' ? false : isNaN(v) ? v : +v; save(); app.querySelectorAll(`[data-seg=${k}]`).forEach(b => b.setAttribute('aria-pressed', b === e)); if (k === 'voice') prefs.voice ? say('Game on!') : hush(); if (k === 'count') tip(); }); tip(); }
+// Aan/uit als schuifje; de hele regel is de knop
+const flip = (key, t, on = prefs[key]) => `<button type="button" class="flip" role="switch" data-flip="${key}" aria-checked="${!!on}"><span>${t}</span><i aria-hidden="true"></i></button>`;
+function wireFlip(box) {
+  box.querySelectorAll('[data-flip]').forEach(b => b.addEventListener('click', () => {
+    const k = b.dataset.flip, v = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', v);
+    if (k === 'mic') { if (micTrack) micTrack.enabled = v; return; }
+    prefs[k] = v; save(); if (k === 'voice') v ? say('Game on!') : hush();
+  }));
+}
+function wireSeg() { wireFlip(app); on('[data-seg]', e => { const k = e.dataset.seg, v = e.dataset.v; prefs[k] = v === 'true' ? true : v === 'false' ? false : isNaN(v) ? v : +v; save(); app.querySelectorAll(`[data-seg=${k}]`).forEach(b => b.setAttribute('aria-pressed', b === e)); if (k === 'count') tip(); }); tip(); }
 // Uitleg onder de keuze, alleen waar die nodig is
 function tip() { const e = $('#tip'); if (!e) return; e.hidden = prefs.count !== 'phone'; e.textContent = T('Je telefoon filmt het bord. De stand zie je hier.'); }
 
 /* ---------- Geluid en scherm ---------- */
-// Tussen de zinnen is het echt stil: geen geluid dat de speaker openhoudt, want dat hoor je als ruis.
+// Telefoon: tussen de zinnen echt stil, want een speaker die open blijft hoor je daar als ruis.
 // iPhone: 'ambient' klinkt naast Spotify in plaats van als muziekspeler. Keerzijde: met de beltoon uit is hij stil.
 function speaker() {
   const a = navigator.audioSession; if (!a || micTrack) return; // bij praten met een vriend regelt de microfoon dit
   try { if (a.type !== 'ambient') a.type = 'ambient'; } catch { /* niet ondersteund */ }
 }
 speaker();
+// Computer: die zet de speaker na elke zin uit, en dat tikt. Tijdens een potje blijft hij daarom open met een toon van 15 Hz, ver onder wat je kunt horen.
+const DESK = matchMedia('(hover: hover) and (pointer: fine)').matches;
+let air = null;
+function keepOpen() {
+  if (!DESK) return; const open = !!S && prefs.voice && !document.hidden;
+  try {
+    if (!open) { air?.suspend().catch(() => {}); return; }
+    if (!air) { air = new AudioContext(); const o = air.createOscillator(), g = air.createGain(); o.frequency.value = 15; g.gain.setValueAtTime(0, air.currentTime); g.gain.linearRampToValueAtTime(.0006, air.currentTime + .5); o.connect(g).connect(air.destination); o.start(); }
+    if (air.state !== 'running') air.resume().catch(() => {});
+  } catch { /* geen geluid mogelijk */ }
+}
+document.addEventListener('click', () => setTimeout(keepOpen)); document.addEventListener('visibilitychange', keepOpen);
 // Altijd een Engelse stem. Praat hij nog, dan maakt hij zijn zin af: afkappen plopt.
 // queue: achter de wachtende zin aan, anders vervangt de nieuwe zin wat nog wachtte.
 // iPhones melden start en einde niet altijd. Daarom een eigen stand met klokken, zodat een zin nooit de rest tegenhoudt.
@@ -90,7 +111,7 @@ function speak(t, tries) {
 const hush = () => { waiting = []; if (talking) { clearTimeout(talking.a); clearTimeout(talking.b); talking = null; window.speechSynthesis?.cancel(); } };
 window.speechSynthesis?.getVoices(); // lijst alvast laden
 // iPhone spreekt pas na een tik: een lege zin, alleen als er in een potje nog niets gezegd is
-document.addEventListener('click', () => { if (S && prefs.party) unlock(); if (!window.speechSynthesis || unlocked || !S || !prefs.voice) return; unlocked = true; const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.lang = 'en-GB'; speechSynthesis.speak(u); });
+document.addEventListener('click', () => { if (S && prefs.party) unlock(); if (DESK || !window.speechSynthesis || unlocked || !S || !prefs.voice) return; unlocked = true; const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.lang = 'en-GB'; speechSynthesis.speak(u); });
 // Roept elke volle beurt een keer om, ook die van de ander, en daarna het begin van een leg
 function callOut() {
   if (derive(S.g).winner < 0 && mine(derive(S.g)) && unsure() >= 0) return; // eerst antwoord, dan pas omroepen
@@ -135,9 +156,9 @@ function setup(mode) {
     <div class="opt"><span>${T('Punten')}</span>${seg('start', [[301, 301], [501, 501], [701, 701]], 1)}</div>
     <div class="opt"><span>Legs</span>${seg('legs', [[1, 1], [2, 2], [3, 3], [5, 5]], 1)}</div>
     <div class="opt"><span>${T('Laatste pijl')}</span>${seg('out', [['double', T('Dubbel')], ['straight', T('Alles')]])}</div>
-    <div class="opt"><span>${T('Omroeper')}</span>${seg('voice', [[true, T('Aan')], [false, T('Uit')]])}</div>
-    <div class="opt"><span>${T('Winmuziek')}</span>${seg('party', [[true, T('Aan')], [false, T('Uit')]])}</div>
-    ${mode === 'online' ? `<div class="opt"><span>${T('Praten')}</span>${seg('talk', [[true, T('Aan')], [false, T('Uit')]])}</div>` : ''}
+    <div class="flips">${flip('voice', T('Omroeper'))}
+    ${flip('party', T('Winmuziek'))}
+    ${mode === 'online' ? flip('talk', T('Praten')) : ''}</div>
     </div><div class="end"><button class="btn go" id="go">${mode === 'online' ? T('Maak potje') : 'Start'}</button></div></div>`);
   wireSeg(); on('#back', home); on('#join', () => join(''));
   if (mode === 'bot') {
@@ -202,7 +223,7 @@ function join(code) {
     <label class="field"><span>Code</span><input class="code" type="text" id="code" maxlength="7" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${esc(code)}"></label>
     <label class="field"><span>${T('Jouw naam')}</span><input type="text" id="name" maxlength="14" autocomplete="nickname" placeholder="${T('Naam')}" value="${esc(prefs.name)}"></label>
     <div class="opt"><span>${T('Tellen')}</span>${seg('count', [['cam', 'Camera'], ['phone', T('Telefoon')], ['hand', T('Zelf')]])}</div>
-    <div class="opt"><span>${T('Praten')}</span>${seg('talk', [[true, T('Aan')], [false, T('Uit')]])}</div>
+    <div class="flips">${flip('talk', T('Praten'))}</div>
     <div class="end"><p class="note" id="msg" role="status" hidden></p><button class="btn go">${T('Meedoen')}</button></div></form>`);
   wireSeg(); on('#back', () => { history.replaceState(null, '', location.pathname + location.search); home(); });
   $('#f').addEventListener('submit', e => {
@@ -551,11 +572,9 @@ function fixDart(i) {
 }
 function menu() {
   sheet('Menu', (b, close) => {
+    const f = document.createElement('div'); f.className = 'flips'; f.innerHTML = flip('voice', T('Omroeper')) + flip('party', T('Winmuziek')) + (micTrack ? flip('mic', T('Microfoon'), micTrack.enabled) : ''); b.append(f); wireFlip(f);
     const add = (t, f) => { const x = document.createElement('button'); x.className = 'btn'; x.textContent = t; x.onclick = () => { close(); f(); }; b.append(x); };
-    add(prefs.voice ? T('Omroeper uit') : T('Omroeper aan'), () => { prefs.voice = !prefs.voice; save(); if (prefs.voice) say('Game on!'); else hush(); });
     if (!S.hand) add(T('Zelf tellen'), () => { cam.stop(); sendStream(); sendView(); play(); });
-    if (micTrack) add(micTrack.enabled ? T('Microfoon uit') : T('Microfoon aan'), () => { micTrack.enabled = !micTrack.enabled; });
-    add(prefs.party ? T('Winmuziek uit') : T('Winmuziek aan'), () => { prefs.party = !prefs.party; save(); });
     if (cam?.stream && !cam.demo) add(T('Andere camera'), async () => { await cam.other(); try { await cam.open(); sendStream(); align(play, true); } catch { cameraScreen(play); } });
     if (S.mode === 'online') add(T('Deel link'), async () => { const url = inviteUrl(S.code); try { await (navigator.share ? navigator.share({ title: 'Tops darts', url }) : navigator.clipboard.writeText(url)); } catch { /* geannuleerd */ } });
     add(T('Stop potje'), () => { store.del('match'); home(); });

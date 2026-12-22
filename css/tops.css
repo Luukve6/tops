@@ -59,6 +59,13 @@ input.code { font: 400 28px/1 var(--num); text-transform: uppercase; min-height:
 .seg button:first-child { border-radius: var(--r) 0 0 var(--r); } .seg button:last-child { border-radius: 0 var(--r) var(--r) 0; }
 .seg button[aria-pressed=true] { background: var(--bone); color: var(--ink); }
 .seg.num button { font: 400 20px/1 var(--num); }
+/* Schuifje: rond zoals op de telefoon, in ons blauw */
+.flips { display: grid; } .flip { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 46px; padding: 0; text-align: left; font-size: 16px; font-weight: 600; color: var(--bone); }
+.flip + .flip { border-top: 1px solid var(--raise); }
+.flip i { flex: none; width: 52px; height: 32px; padding: 3px; border-radius: 16px; background: var(--panel); box-shadow: inset 0 0 0 2px var(--line); transition: background-color var(--fast), box-shadow var(--fast); }
+.flip i::before { content: ""; display: block; width: 26px; height: 26px; border-radius: 50%; background: var(--mute); transition: transform var(--fast), background-color var(--fast); }
+.flip[aria-checked=true] i { background: var(--sky); box-shadow: inset 0 0 0 2px var(--sky); } .flip[aria-checked=true] i::before { transform: translateX(20px); background: var(--bone); }
+@media (forced-colors: active) { .flip i { border: 2px solid ButtonText; } .flip i::before { background: ButtonText; } }
 .level { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 12px; } .level output { min-width: 2ch; } .level p b { display: block; color: var(--bone); font-size: 17px; font-weight: 650; }
 .slide { grid-column: 1 / -1; display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 12px; align-items: center; margin-top: 8px; } .step { height: 44px; display: grid; place-items: center; background: var(--raise); } .step:active { background: var(--line); } .step:disabled { background: var(--panel); color: var(--mute); cursor: default; } .step svg { width: 20px; height: 20px; }
 .level output { font: 400 44px/1 var(--num); } .level p { color: var(--mute); }
