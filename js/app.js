@@ -5,6 +5,7 @@ import { Camera, place } from './camera.js';
 import { Demo } from './demo.js';
 import { Link, makeCode, cleanCode, readGame } from './net.js';
 import { mark, boardSvg } from './art.js';
+import { lastCall, legCall, legFresh, pickVoice } from './caller.js';
 import { T, lang, setLang, detect, flag } from './i18n.js';
 
 const $ = (s, r = document) => r.querySelector(s), app = $('#app');
@@ -47,10 +48,20 @@ const seg = (key, opts, num) => `<div class="seg ${num ? 'num' : ''}" role="grou
 function wireSeg() { on('[data-seg]', e => { const k = e.dataset.seg, v = e.dataset.v; prefs[k] = v === 'true' ? true : v === 'false' ? false : isNaN(v) ? v : +v; save(); app.querySelectorAll(`[data-seg=${k}]`).forEach(b => b.setAttribute('aria-pressed', b === e)); }); }
 
 /* ---------- Geluid en scherm ---------- */
-function say(t) {
-  if (!prefs.voice || !window.speechSynthesis) return; speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(t); u.lang = 'en-GB'; u.rate = .95; u.pitch = .85;
-  const v = speechSynthesis.getVoices().find(v => v.lang === 'en-GB'); if (v) u.voice = v; speechSynthesis.speak(u);
+// Altijd een Engelse stem. queue: achter de vorige zin aan in plaats van eroverheen.
+function say(t, queue) {
+  if (!prefs.voice || !window.speechSynthesis) return; if (!queue) speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(t), v = pickVoice(speechSynthesis.getVoices()); u.lang = v?.lang.replace('_', '-') || 'en-GB'; if (v) u.voice = v;
+  u.rate = /eighty!/.test(t) ? .8 : 1; u.pitch = /!$/.test(t) ? 1 : .9; speechSynthesis.speak(u);
+}
+window.speechSynthesis?.getVoices(); // lijst alvast laden
+// iPhone spreekt pas na een tik
+document.addEventListener('click', () => { if (!window.speechSynthesis) return; const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.lang = 'en-GB'; speechSynthesis.speak(u); }, { once: true });
+// Roept elke volle beurt een keer om, ook die van de ander, en daarna het begin van een leg
+function callOut() {
+  const bot = S.mode === 'bot', c = lastCall(S.g, bot), old = S.called; S.called = c; let spoke = false;
+  if (old && c.n && (c.n > old.n || (c.n === old.n && c.text !== old.text))) { say(c.text); spoke = true; }
+  if (legFresh(S.g)) { const leg = derive(S.g).leg; if (S.leg !== leg) { S.leg = leg; say(legCall(S.g, bot), spoke); } }
 }
 const announce = t => { $('#live').textContent = t; };
 async function keepAwake() { try { if (S && !wake) { wake = await navigator.wakeLock?.request('screen'); wake?.addEventListener('release', () => { wake = null; }); } } catch { /* niet ondersteund */ } }
@@ -303,7 +314,7 @@ function chips() {
   c.textContent = t; c.className = 'chip ' + k;
 }
 function refresh(force) {
-  if (screen !== 'play') return; const g = S.g, s = derive(g); if (s.winner >= 0) return ended();
+  if (screen !== 'play') return; callOut(); const g = S.g, s = derive(g); if (s.winner >= 0) return ended();
   const me = mine(s), hint = r => { const t = routeText(r, s.left || 3, g.out); return t ? t.join('  ') : ''; };
   $('#tv').innerHTML = `<div class="head"><span>${g.legs > 1 ? T('Eerst tot {0}, leg {1}', g.legs, s.leg) : T('{0}, één leg', g.start)}</span><span>Legs</span><span>${T('Nog')}</span></div>` + g.players.map((p, i) => {
     const q = s.pl[i], now = i === s.turn, sub = now && S.hand && g.cur.length ? g.cur.map(name).join('  ') : now && !s.cur.full ? hint(s.cur.rem) || T('Gemiddeld {0}', q.avg.toFixed(1)) : now ? (s.cur.bust ? T('Kapot') : T('Gegooid {0}', s.cur.sum)) : q.last !== null ? T('Laatst {0}', q.last) : T('Gemiddeld {0}', q.avg.toFixed(1));
@@ -315,11 +326,11 @@ function refresh(force) {
   if (call.dataset.k !== key) {
     call.dataset.k = key;
     call.innerHTML = !key ? '' : s.cur.bust ? `<div class="call bust"><b>${T('Kapot')}</b></div>` : s.cur.won ? `<div class="call win"><b>${T('Uit!')}</b></div>` : `<div class="call"><b>${s.cur.sum}</b></div>`;
-    if (key) { const t = s.cur.bust ? 'No score' : s.cur.won ? 'Game shot' : s.cur.sum ? String(s.cur.sum) : 'No score'; say(t); announce(s.cur.bust ? T('Kapot') : s.cur.won ? T('Uit') : T('{0} gegooid', s.cur.sum)); }
+    if (key) announce(s.cur.bust ? T('Kapot') : s.cur.won ? T('Uit') : T('{0} gegooid', s.cur.sum));
   }
-  // Samen op één bord: naam groot in beeld en omgeroepen bij elke wissel
+  // Samen op één bord: naam groot in beeld bij elke wissel
   if (S.mode === 'local' && !S.hand && shownTurn !== s.turn && !g.cur.length) {
-    call.innerHTML = `<div class="call turn"><b>${esc(who(s.turn))}</b><span>${T('Aan de beurt')}</span></div>`; say(`${g.players[s.turn].name || `Player ${s.turn + 1}`} to throw`);
+    call.innerHTML = `<div class="call turn"><b>${esc(who(s.turn))}</b><span>${T('Aan de beurt')}</span></div>`;
     const c = call.firstChild; setTimeout(() => c.remove(), 2000);
   }
   shownTurn = s.turn; stage(force); chips();
@@ -334,7 +345,7 @@ function calc() {
     const n = +v, s = derive(S.g), rem = s.pl[s.turn].rem, bad = totalError(S.g, n); if (bad) { err.textContent = T(...bad); v = ''; draw(); return; }
     if (n === rem && !used) { const min = [1, 2, 3].find(k => route(rem, k, S.g.out)); if (min < 3) return sheet(T('Met welke pijl was je uit?'), (b, close) => { const r = document.createElement('div'); r.className = 'seg num'; for (let k = min; k <= 3; k++) { const x = document.createElement('button'); x.textContent = k; x.onclick = () => { close(); enter(k); }; r.append(x); } b.append(r); }, 'menu'); }
     const bust = n > rem || (S.g.out === 'double' && rem - n === 1);
-    addTotal(S.g, n, used || 3); say(n === rem ? 'Game shot' : bust || !n ? 'No score' : String(n)); announce(bust ? T('Kapot') : T('{0} gegooid', n)); push(); refresh(true);
+    addTotal(S.g, n, used || 3); announce(bust ? T('Kapot') : T('{0} gegooid', n)); push(); refresh(true);
     if (bust && screen === 'play') { const c = $('#call'); c.innerHTML = `<div class="call bust"><b>${T('Kapot')}</b></div>`; setTimeout(() => { if (c.isConnected && $('.bust', c)) c.innerHTML = ''; }, 1200); }
   };
   const press = k => { err.textContent = ''; if (k === 'undo') return takeBack(); if (k === 'ok') return enter(); if (k === 'del') v = v.slice(0, -1); else if (v.length < 3) v = String(+(v + k)); draw(); };
@@ -398,7 +409,7 @@ function menu() {
 
 /* ---------- Uitslag ---------- */
 function ended() {
-  if (screen === 'end') return; stopTimers(); const g = S.g, s = derive(g), w = s.winner; store.del('match'); say(`Game shot, and the match, ${who(w)}`);
+  if (screen === 'end') return; callOut(); S.leg = 0; stopTimers(); const g = S.g, s = derive(g), w = s.winner; store.del('match');
   const row = (t, f) => `<tr><td>${t}</td>${s.pl.map(p => `<td>${f(p)}</td>`).join('')}</tr>`;
   show('end', `<div class="page"><div class="brand">${mark()}<span>Tops</span></div><div class="result">${s.pl[0].legs}-${s.pl[1].legs}</div><h1>${esc(T('{0} wint', who(w)))}</h1>
     <table class="stats wide"><thead><tr><th><span class="sr">${T('Onderdeel')}</span></th>${g.players.map((p, i) => `<th>${esc(who(i))}</th>`).join('')}</tr></thead><tbody>${row(T('Gemiddelde'), p => p.avg.toFixed(1))}${row(T('Hoogste beurt'), p => p.best)}${row(T('Hoogste uitgooi'), p => p.finish || '0')}${row('180', p => p.max)}${row(T('Pijlen'), p => p.darts)}</tbody></table>
