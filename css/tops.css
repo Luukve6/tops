@@ -99,7 +99,9 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px;
 .tube { width: 200px; height: 200px; background: var(--panel); } .tube iframe { display: block; width: 100%; height: 100%; border: 0; } .big .tube { width: 100%; max-width: 720px; height: auto; aspect-ratio: 16 / 9; min-height: 200px; }
 .song { width: 100%; display: flex; align-items: center; gap: 6px; padding: 8px 8px calc(var(--sb) + 8px) var(--pad); background: var(--panel); border-top: 3px solid var(--sky); } .song p { flex: 1; min-width: 0; } .song b, .song small { display: block; } .song b { font-weight: 600; } .song small { color: var(--mute); font-size: 13px; }
 .song .icon { width: 44px; height: 44px; } .song .icon::before { background: var(--raise); } .song .go { color: var(--ink); } .song .go::before { background: var(--sky); } .big #fold svg { transform: scaleY(-1); } .page:has(+ .party) { padding-bottom: 92px; } .page:has(+ .party.big) { padding-bottom: 320px; }
-@media (max-width: 699px) { .page:has(+ .party:not(.big)) .end { margin-right: calc(200px - var(--pad) + 10px); } }
+/* Het videoblok mag de cijfers niet bedekken */
+@media (max-width: 699px) { .page:has(+ .party:not(.big)) .end { margin-right: calc(200px - var(--pad) + 10px); min-height: 180px; align-content: end; } .page:has(+ .party) .stats td, .page:has(+ .party) .stats th { padding-block: 4px; } .page:has(+ .party) .result { font-size: clamp(52px, 11dvh, 96px); } }
+@media (min-width: 700px) { .page:has(+ .party:not(.big)) { padding-bottom: 280px; } }
 .tray { background: var(--ink); padding: 12px var(--pad) calc(var(--sb) + 8px); display: grid; gap: 8px; width: 100%; max-width: 520px; margin: 0 auto; }
 .tray h2 { font-size: 22px; } .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 

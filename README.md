@@ -4,7 +4,7 @@ Gratis darts-webapp. Statische bestanden, geen eigen server, geen buildstap.
 
 - `js/vision.js`: bord zoeken en pijlen opmerken met de camera, op het toestel zelf
 - `js/remote.js`: telefoon als losse camera, de stand op een ander scherm
-- `js/party.js`: publiek en winmuziek (officiële YouTube-speler, laadt pas bij winst)
+- `js/party.js`: winmuziek (officiële YouTube-speler, laadt pas bij winst)
 - `js/numbers.js`: leest de cijferring, zodat de app weet waar de 20 zit
 - `js/pijl.js`: legt een 3D-pijl op het beeld en geeft een kans per vak
 - `js/net.js`: telefoon-naar-telefoon via WebRTC; PeerJS brengt het eerste contact tot stand

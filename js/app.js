@@ -5,7 +5,7 @@ import { newGame, derive, addDart, setDart, endVisit, undo, routeText, route, ad
 import { throwDart, rank, oldLevel, LEVELS } from './bot.js';
 import { Camera, place } from './camera.js';
 import { RemoteCam, CamSender } from './remote.js';
-import { party, unlock } from './party.js';
+import { party } from './party.js';
 import { Demo } from './demo.js';
 import { Link, makeCode, cleanCode, readGame } from './net.js';
 import { mark, PIC, wall } from './art.js';
@@ -111,7 +111,7 @@ function speak(t, tries) {
 const hush = () => { waiting = []; if (talking) { clearTimeout(talking.a); clearTimeout(talking.b); talking = null; window.speechSynthesis?.cancel(); } };
 window.speechSynthesis?.getVoices(); // lijst alvast laden
 // iPhone spreekt pas na een tik: een lege zin, alleen als er in een potje nog niets gezegd is
-document.addEventListener('click', () => { if (S && prefs.party) unlock(); if (DESK || !window.speechSynthesis || unlocked || !S || !prefs.voice) return; unlocked = true; const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.lang = 'en-GB'; speechSynthesis.speak(u); });
+document.addEventListener('click', () => { if (DESK || !window.speechSynthesis || unlocked || !S || !prefs.voice) return; unlocked = true; const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.lang = 'en-GB'; speechSynthesis.speak(u); });
 // Roept elke volle beurt een keer om, ook die van de ander, en daarna het begin van een leg
 function callOut() {
   if (derive(S.g).winner < 0 && mine(derive(S.g)) && unsure() >= 0) return; // eerst antwoord, dan pas omroepen
@@ -587,7 +587,7 @@ function ended() {
   const row = (t, f) => `<tr><td>${t}</td>${s.pl.map(p => `<td>${f(p)}</td>`).join('')}</tr>`;
   show('end', `<div class="page"><div class="brand">${mark()}<span>Tops</span></div><div class="result">${s.pl[0].legs}-${s.pl[1].legs}</div><h1>${esc(w === S.me && S.mode !== 'local' ? T('Jij wint') : T('{0} wint', who(w)))}</h1>
     <table class="stats wide"><thead><tr><th><span class="sr">${T('Onderdeel')}</span></th>${g.players.map((p, i) => `<th>${esc(who(i))}</th>`).join('')}</tr></thead><tbody>${row(T('Gemiddelde'), p => p.avg.toFixed(1))}${row(T('Beste beurt'), p => p.best)}${row(T('Beste uitgooi'), p => p.finish || '0')}${row('180', p => p.max)}${row(T('Pijlen'), p => p.darts)}</tbody></table>
-    <div class="end">${S.mode === 'online' && S.me === 1 ? `<p class="note">${T('Wacht op je vriend')}</p>` : `<button class="btn go" id="again">${T('Nog een keer')}</button>`}<button class="btn" id="home">${T('Stoppen')}</button></div></div>${prefs.party ? `<div class="party" role="group" aria-label="${T('Winmuziek')}"><div class="tube"><div></div></div><div class="song"><p><b>Chase the Sun</b><small>Planet Funk</small></p><button class="icon go" id="tune"></button><button class="icon" id="fold" aria-expanded="false" aria-label="${T('Video groter')}">${ICON.up}</button><button class="icon" id="hush" aria-label="${T('Muziek stoppen')}">${ICON.shut}</button></div></div>` : ''}`);
+    <div class="end">${S.mode === 'online' && S.me === 1 ? `<p class="note">${T('Wacht op je vriend')}</p>` : `<button class="btn go" id="again">${T('Nog een keer')}</button>`}<button class="btn" id="home">${T('Stoppen')}</button></div></div>${prefs.party ? `<div class="party" role="group" aria-label="${T('Winmuziek')}"><div class="tube"><div></div></div><div class="song"><p><b>Chase the Sun</b><small>The Darts Anthem</small></p><button class="icon go" id="tune"></button><button class="icon" id="fold" aria-expanded="false" aria-label="${T('Video groter')}">${ICON.up}</button><button class="icon" id="hush" aria-label="${T('Muziek stoppen')}">${ICON.shut}</button></div></div>` : ''}`);
   if (prefs.party) later(function wait(n = 0) { if (screen !== 'end') return; if (talkingNow() && !(n > 40)) return void later(() => wait((n || 0) + 1), 200); stopParty = party($('.tube'), $('#tune'), { play: [ICON.play, T('Speel Chase the Sun')], pause: [ICON.pause, T('Pauze')] }); }, 300);
   on('#fold', e => { const big = $('.party').classList.toggle('big'); e.setAttribute('aria-expanded', big); e.setAttribute('aria-label', big ? T('Video kleiner') : T('Video groter')); });
   on('#hush', () => { stopTimers(); stopParty?.(); stopParty = null; $('.party').remove(); });
