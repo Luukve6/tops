@@ -46,7 +46,7 @@ const seg = (key, opts, num) => `<div class="seg ${num ? 'num' : ''}" role="grou
 function wireSeg() { on('[data-seg]', e => { const k = e.dataset.seg, v = e.dataset.v; prefs[k] = v === 'true' ? true : v === 'false' ? false : isNaN(v) ? v : +v; save(); app.querySelectorAll(`[data-seg=${k}]`).forEach(b => b.setAttribute('aria-pressed', b === e)); }); }
 
 /* ---------- Geluid en scherm ---------- */
-// Houdt de speaker open tijdens een potje. Anders zet het toestel hem na elke zin uit, en dat geeft een plop.
+// Houdt de speaker open vanaf de eerste tik. Elke keer openen of sluiten kan een plop geven, dus dat gebeurt zo min mogelijk.
 // Onhoorbaar zachte ruis, want bij echte stilte gaat de speaker alsnog uit.
 let air = null;
 function speaker(open) {
@@ -54,24 +54,32 @@ function speaker(open) {
     if (!open) { air?.suspend().catch(() => {}); return; }
     if (!air) {
       const A = window.AudioContext || window.webkitAudioContext; if (!A) return; air = new A();
-      const b = air.createBuffer(1, air.sampleRate * 2, air.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * 1e-4;
-      const n = air.createBufferSource(); n.buffer = b; n.loop = true; n.connect(air.destination); n.start();
+      const b = air.createBuffer(1, air.sampleRate * 2, air.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * 3e-4;
+      const n = air.createBufferSource(); n.buffer = b; n.loop = true;
+      const g = air.createGain(); g.gain.setValueAtTime(0, air.currentTime); g.gain.linearRampToValueAtTime(1, air.currentTime + .4); n.connect(g).connect(air.destination); n.start(); // zacht erin
     }
     if (air.state !== 'running') air.resume().catch(() => {});
   } catch { /* geen geluid mogelijk */ }
 }
-const speakerOn = () => speaker(!!S && prefs.voice && !document.hidden);
+const speakerOn = () => speaker(prefs.voice && !document.hidden);
 document.addEventListener('click', speakerOn); document.addEventListener('visibilitychange', speakerOn); // mag pas na een tik
-// Altijd een Engelse stem. queue: achter de vorige zin aan in plaats van eroverheen.
+// Altijd een Engelse stem. Praat hij nog, dan maakt hij zijn zin af: afkappen plopt.
+// queue: achter de wachtende zin aan, anders vervangt de nieuwe zin wat nog wachtte.
+let waiting = [], unlocked = false;
+const sayNext = () => setTimeout(() => { if (!waiting.length || !S || speechSynthesis.speaking) return; const [n, ...rest] = waiting; waiting = []; say(n); waiting = rest; }, 60);
 function say(t, queue) {
-  if (!prefs.voice || !window.speechSynthesis) return; speakerOn(); if (!queue && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel(); // onnodig afbreken kan ook ploppen
+  if (!prefs.voice || !window.speechSynthesis) return; speakerOn();
+  if (speechSynthesis.speaking || speechSynthesis.pending) { waiting = queue ? [...waiting, t] : [t]; return; }
   const u = new SpeechSynthesisUtterance(t), v = pickVoice(speechSynthesis.getVoices()); u.lang = v?.lang.replace('_', '-') || 'en-GB'; if (v) u.voice = v;
   // Laag en bedaard: een oudere man
-  u.rate = /eighty!/.test(t) ? .72 : .88; u.pitch = /!$/.test(t) ? .75 : .6; speechSynthesis.speak(u);
+  u.rate = /eighty!/.test(t) ? .72 : .88; u.pitch = /!$/.test(t) ? .75 : .6;
+  u.onend = u.onerror = sayNext;
+  unlocked = true; speechSynthesis.speak(u);
 }
+const hush = () => { waiting = []; if (window.speechSynthesis?.speaking) speechSynthesis.cancel(); };
 window.speechSynthesis?.getVoices(); // lijst alvast laden
-// iPhone spreekt pas na een tik
-document.addEventListener('click', () => { if (!window.speechSynthesis) return; const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.lang = 'en-GB'; speechSynthesis.speak(u); }, { once: true });
+// iPhone spreekt pas na een tik: een lege zin, alleen als er in een potje nog niets gezegd is
+document.addEventListener('click', () => { if (!window.speechSynthesis || unlocked || !S || !prefs.voice) return; unlocked = true; const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.lang = 'en-GB'; u.onend = u.onerror = sayNext; speechSynthesis.speak(u); });
 // Roept elke volle beurt een keer om, ook die van de ander, en daarna het begin van een leg
 function callOut() {
   if (derive(S.g).winner < 0 && mine(derive(S.g)) && unsure() >= 0) return; // eerst antwoord, dan pas omroepen
@@ -445,7 +453,7 @@ function fixDart(i) {
 function menu() {
   sheet('Menu', (b, close) => {
     const add = (t, f) => { const x = document.createElement('button'); x.className = 'btn'; x.textContent = t; x.onclick = () => { close(); f(); }; b.append(x); };
-    add(prefs.voice ? T('Omroeper uit') : T('Omroeper aan'), () => { prefs.voice = !prefs.voice; save(); speakerOn(); });
+    add(prefs.voice ? T('Omroeper uit') : T('Omroeper aan'), () => { prefs.voice = !prefs.voice; save(); if (!prefs.voice) hush(); speakerOn(); });
     if (!S.hand) add(T('Zelf tellen'), () => { cam.stop(); sendStream(); sendView(); play(); });
     if (micTrack) add(micTrack.enabled ? T('Microfoon uit') : T('Microfoon aan'), () => { micTrack.enabled = !micTrack.enabled; });
     if (cam?.stream && !cam.demo) add(T('Andere camera'), async () => { await cam.other(); try { await cam.open(); sendStream(); align(play, true); } catch { cameraScreen(play); } });
@@ -466,7 +474,7 @@ function ended() {
 function leave() {
   stopTimers(); if (link) { link.send({ t: 'bye' }); link.close(true); link = null; } linkState = ''; remote = remoteView = null; if (rvEl) rvEl.srcObject = null;
   cam?.stop(); cam = null; micTrack?.stop(); micTrack = null; if (demo) { clearInterval(demo.timer); demo = null; }
-  S = null; queue = []; doubt = {}; closing = false; botBusy = false; stageKind = ''; wake?.release?.(); wake = null; window.speechSynthesis?.cancel(); speaker(false);
+  S = null; queue = []; doubt = {}; closing = false; botBusy = false; stageKind = ''; wake?.release?.(); wake = null; hush();
 }
 function boot() { const c = cleanCode(location.hash.slice(1)); if (c.length === 6) join(c); else home(); }
 window.addEventListener('hashchange', () => { if (!S) boot(); });
