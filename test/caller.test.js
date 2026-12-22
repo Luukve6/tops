@@ -10,7 +10,7 @@ assert.equal(T(g, 100), 'One hundred.'); assert.ok(!legFresh(g));
 assert.equal(T(g, 180), 'One hundred and eighty!'); assert.equal(T(g, 60, 180, 60, 54, 167), 'One hundred and sixty-seven. Player two, you require eighty-seven.');
 assert.equal(T(g, 0), 'No score. Luuk, you require one hundred and fourteen.');
 assert.equal(T(g, 113), 'No score. Player two, you require eighty-seven.'); // kapot
-assert.equal(T(g, 87), 'Game shot, and the match, Player two!');
+assert.equal(T(g, 87), 'Game shot, and the match, Player two! Player two wins!');
 // 169 kan niet uit: geen "you require"
 g = G(); assert.equal(T(g, 180, 60, 152, 60), 'Sixty.');
 // Legs

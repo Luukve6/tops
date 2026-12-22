@@ -6,11 +6,11 @@ export const cleanCode = s => (s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').
 
 export class Link {
   // on(type, data): status | message | stream
-  constructor({ code, host, on }) { Object.assign(this, { code, host, on, stream: null, live: false, dead: false }); this.start(); this.beat = setInterval(() => this.pulse(), 2500); }
+  constructor({ code, host, on, pre = PRE }) { Object.assign(this, { code, host, on, pre, stream: null, live: false, dead: false }); this.start(); this.beat = setInterval(() => this.pulse(), 2500); }
   status(s) { if (s !== this.state) { this.state = s; this.on('status', s); } }
   start() {
     if (this.dead) return; clearTimeout(this.retry); this.peer?.destroy();
-    const p = this.peer = this.host ? new Peer(PRE + this.code) : new Peer();
+    const p = this.peer = this.host ? new Peer(this.pre + this.code) : new Peer();
     p.on('open', () => { if (p !== this.peer) return; this.status(this.host ? 'open' : 'connecting'); if (!this.host) this.dial(); });
     p.on('connection', c => { if (this.host && p === this.peer) this.adopt(c); });
     p.on('call', c => { if (c.peer !== this.other) return c.close(); c.answer(); c.on('stream', s => this.on('stream', s)); });
@@ -24,7 +24,7 @@ export class Link {
     });
   }
   again(ms, f) { clearTimeout(this.retry); this.retry = setTimeout(f, ms); }
-  dial() { if (this.dead || this.live) return; this.adopt(this.peer.connect(PRE + this.code, { reliable: true })); this.again(12000, () => { if (!this.live) { this.status('blocked'); this.start(); } }); }
+  dial() { if (this.dead || this.live) return; this.adopt(this.peer.connect(this.pre + this.code, { reliable: true })); this.again(12000, () => { if (!this.live) { this.status('blocked'); this.start(); } }); }
   adopt(c) {
     c.on('open', () => {
       // Een derde speler weigeren zolang de tegenstander er nog is

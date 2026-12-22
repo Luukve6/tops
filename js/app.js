@@ -4,6 +4,8 @@ import { turn } from './numbers.js';
 import { newGame, derive, addDart, setDart, endVisit, undo, routeText, route, addTotal, totalError } from './rules.js';
 import { throwDart, rank, oldLevel, LEVELS } from './bot.js';
 import { Camera, place } from './camera.js';
+import { RemoteCam, CamSender } from './remote.js';
+import { party, unlock } from './party.js';
 import { Demo } from './demo.js';
 import { Link, makeCode, cleanCode, readGame } from './net.js';
 import { mark, PIC, wall } from './art.js';
@@ -13,7 +15,7 @@ import { T, lang, setLang, detect, flag } from './i18n.js';
 const $ = (s, r = document) => r.querySelector(s), app = $('#app');
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('tops.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('tops.' + k, JSON.stringify(v)); } catch { /* privémodus */ } }, del(k) { try { localStorage.removeItem('tops.' + k); } catch { /* idem */ } } };
-const prefs = { name: '', bot: 4, start: 501, legs: 1, out: 'double', voice: true, talk: true, count: 'cam', ...store.get('prefs', {}) };
+const prefs = { name: '', bot: 4, start: 501, legs: 1, out: 'double', voice: true, party: true, talk: true, count: 'cam', ...store.get('prefs', {}) };
 const save = () => store.set('prefs', prefs);
 setLang(prefs.lang || detect()); // eigen keuze gaat voor; taal wordt nooit naar de ander gestuurd
 const demoMode = new URLSearchParams(location.search).has('demo');
@@ -22,6 +24,7 @@ const demoMode = new URLSearchParams(location.search).has('demo');
 const wipe = () => { doubt = {}; spots = {}; shots = {}; }; // kansen, plek en foto per pijl van deze beurt
 let S = null;       // sessie: { mode: bot|local|online, g, me, avg, code }
 let link = null, linkState = '', cam = null, demo = null, micTrack = null, remote = null, remoteView = null, remoteCam = false;
+let phone = null, sender = null, stopParty = null; // telefoon als camera (dit scherm / deze telefoon), winmuziek
 let screen = '', timers = [], queue = [], doubt = {}, spots = {}, shots = {}, closing = false, status = '', winSeen = -1, wake = null;
 const later = (f, ms) => { const t = setTimeout(f, ms); timers.push(t); return t; };
 const stopTimers = () => { timers.forEach(clearTimeout); timers = []; };
@@ -35,25 +38,32 @@ const ICON = {
   cam: thin('<path d="M3 7.500H7.500L9.500 4.500H14.500L16.500 7.500H21V19H3Z"/><circle cx="12" cy="13" r="3.250"/>'),
   minus: thin('<path d="M5 12H19"/>'),
   plus: thin('<path d="M5 12H19M12 5V19"/>'),
+  play: thin('<path d="M7.500 4.500 19 12 7.500 19.500Z"/>'),
+  pause: thin('<path d="M8.500 5V19M15.500 5V19"/>'),
+  up: thin('<path d="M5 15 12 8 19 15"/>'),
+  shut: thin('<path d="M6 6 18 18M18 6 6 18"/>'),
   menu: thin('<path d="M4 9H20M4 15H20"/>'),
 };
 const BACK = () => `<button type="button" class="icon back" id="back" aria-label="${T('Terug')}">${ICON.back}</button>`, head = t => `<header class="hd">${BACK()}<h1>${t}</h1></header>`;
 function show(name, html) {
-  screen = name; app.innerHTML = html; window.scrollTo(0, 0);
+  if (stopParty) { stopParty(); stopParty = null; } screen = name; app.innerHTML = html; window.scrollTo(0, 0);
   if (name !== 'home' && !history.state?.in) history.pushState({ in: 1 }, ''); // terugknop van de telefoon = pijl linksboven
 }
 window.addEventListener('popstate', () => { if (screen === 'home' || !screen) return; history.pushState({ in: 1 }, ''); const x = $('.sheet .shut') || $('#back'); x?.click(); });
 const on = (sel, f, ev = 'click') => app.querySelectorAll(sel).forEach(e => e.addEventListener(ev, x => f(e, x)));
 const seg = (key, opts, num) => `<div class="seg ${num ? 'num' : ''}" role="group">${opts.map(([v, t]) => `<button type="button" data-seg="${key}" data-v="${v}" aria-pressed="${String(prefs[key]) === String(v)}">${t}</button>`).join('')}</div>`;
-function wireSeg() { on('[data-seg]', e => { const k = e.dataset.seg, v = e.dataset.v; prefs[k] = v === 'true' ? true : v === 'false' ? false : isNaN(v) ? v : +v; save(); app.querySelectorAll(`[data-seg=${k}]`).forEach(b => b.setAttribute('aria-pressed', b === e)); if (k === 'voice') prefs.voice ? say('Game on!') : hush(); }); }
+function wireSeg() { on('[data-seg]', e => { const k = e.dataset.seg, v = e.dataset.v; prefs[k] = v === 'true' ? true : v === 'false' ? false : isNaN(v) ? v : +v; save(); app.querySelectorAll(`[data-seg=${k}]`).forEach(b => b.setAttribute('aria-pressed', b === e)); if (k === 'voice') prefs.voice ? say('Game on!') : hush(); if (k === 'count') tip(); }); tip(); }
+// Uitleg onder de keuze, alleen waar die nodig is
+function tip() { const e = $('#tip'); if (!e) return; e.hidden = prefs.count !== 'phone'; e.textContent = T('Je telefoon filmt het bord. De stand zie je hier.'); }
 
 /* ---------- Geluid en scherm ---------- */
 // Tussen de zinnen is het echt stil: geen geluid dat de speaker openhoudt, want dat hoor je als ruis.
-// iPhone: alleen tijdens een zin om geluid vragen dat ook met de beltoon uit klinkt, daarna de speaker loslaten.
-function speaker(open) {
+// iPhone: 'ambient' klinkt naast Spotify in plaats van als muziekspeler. Keerzijde: met de beltoon uit is hij stil.
+function speaker() {
   const a = navigator.audioSession; if (!a || micTrack) return; // bij praten met een vriend regelt de microfoon dit
-  try { a.type = open ? 'playback' : 'auto'; } catch { /* niet ondersteund */ }
+  try { if (a.type !== 'ambient') a.type = 'ambient'; } catch { /* niet ondersteund */ }
 }
+speaker();
 // Altijd een Engelse stem. Praat hij nog, dan maakt hij zijn zin af: afkappen plopt.
 // queue: achter de wachtende zin aan, anders vervangt de nieuwe zin wat nog wachtte.
 // iPhones melden start en einde niet altijd. Daarom een eigen stand met klokken, zodat een zin nooit de rest tegenhoudt.
@@ -65,22 +75,22 @@ function say(t, queue) {
 }
 function speak(t, tries) {
   const y = speechSynthesis, u = new SpeechSynthesisUtterance(t), v = tries ? null : pickVoice(y.getVoices()), me = talking = { u }; // u vasthouden, anders ruimt Safari hem op
-  const stop = () => { clearTimeout(me.a); clearTimeout(me.b); }, done = () => { if (talking !== me) return; stop(); talking = null; setTimeout(() => { if (talking) return; if (!waiting.length) return speaker(false); const [n, ...rest] = waiting; waiting = rest; speak(n, 0); }, 160); };
+  const stop = () => { clearTimeout(me.a); clearTimeout(me.b); }, done = () => { if (talking !== me) return; stop(); talking = null; setTimeout(() => { if (talking) return; if (!waiting.length) return; const [n, ...rest] = waiting; waiting = rest; speak(n, 0); }, 160); };
   u.lang = v?.lang.replace('_', '-') || 'en-GB'; if (v) u.voice = v;
   // Laag en bedaard: een oudere man. Lukt dat niet, dan de gewone stem van het toestel.
   if (!tries) { u.rate = /eighty!/.test(t) ? .72 : .88; u.pitch = /!$/.test(t) ? .75 : .6; }
   u.onstart = () => clearTimeout(me.a); u.onend = done; u.onerror = done;
-  const go = () => { if (talking !== me) return; speaker(true); y.resume(); y.speak(u); };
+  const go = () => { if (talking !== me) return; speaker(); y.resume(); y.speak(u); };
   me.a = setTimeout(() => { if (talking !== me) return; stop(); y.cancel(); if (tries) done(); else speak(t, 1); }, 2500); // niet begonnen
   me.b = setTimeout(() => { if (talking === me) { y.cancel(); done(); } }, 2500 + t.length * 110); // einde nooit gemeld
   // Hangt er nog iets, zoals de lege zin hieronder? Eerst weg, en dan even wachten: iPhone slikt een zin direct na cancel in.
   if (y.speaking || y.pending || tries) { y.cancel(); setTimeout(go, 150); } else go();
   unlocked = true;
 }
-const hush = () => { waiting = []; if (talking) { clearTimeout(talking.a); clearTimeout(talking.b); talking = null; window.speechSynthesis?.cancel(); speaker(false); } };
+const hush = () => { waiting = []; if (talking) { clearTimeout(talking.a); clearTimeout(talking.b); talking = null; window.speechSynthesis?.cancel(); } };
 window.speechSynthesis?.getVoices(); // lijst alvast laden
 // iPhone spreekt pas na een tik: een lege zin, alleen als er in een potje nog niets gezegd is
-document.addEventListener('click', () => { if (!window.speechSynthesis || unlocked || !S || !prefs.voice) return; unlocked = true; const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.lang = 'en-GB'; speechSynthesis.speak(u); });
+document.addEventListener('click', () => { if (S && prefs.party) unlock(); if (!window.speechSynthesis || unlocked || !S || !prefs.voice) return; unlocked = true; const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.lang = 'en-GB'; speechSynthesis.speak(u); });
 // Roept elke volle beurt een keer om, ook die van de ander, en daarna het begin van een leg
 function callOut() {
   if (derive(S.g).winner < 0 && mine(derive(S.g)) && unsure() >= 0) return; // eerst antwoord, dan pas omroepen
@@ -89,8 +99,8 @@ function callOut() {
   if (legFresh(S.g)) { const leg = derive(S.g).leg; if (S.leg !== leg) { S.leg = leg; say(legCall(S.g, bot), spoke); } }
 }
 const announce = t => { $('#live').textContent = t; };
-async function keepAwake() { try { if (S && !wake) { wake = await navigator.wakeLock?.request('screen'); wake?.addEventListener('release', () => { wake = null; }); } } catch { /* niet ondersteund */ } }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && S) keepAwake(); });
+async function keepAwake() { try { if ((S || sender) && !wake) { wake = await navigator.wakeLock?.request('screen'); wake?.addEventListener('release', () => { wake = null; }); } } catch { /* niet ondersteund */ } }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && (S || sender)) keepAwake(); });
 
 /* ---------- Start ---------- */
 function home() {
@@ -103,11 +113,12 @@ function home() {
       <button class="pick" data-mode="online">${PIC.online}<span><b>Online</b><small>${T('Met een vriend, ver weg')}</small></span></button>
       <button class="pick" data-mode="bot">${PIC.bot}<span><b>Computer</b><small>${T('Kies niveau 1 tot 10')}</small></span></button>
       <button class="pick" data-mode="local">${PIC.local}<span><b>${T('Samen')}</b><small>${T('Twee spelers, één bord')}</small></span></button>
+      <button class="pick" id="only">${PIC.cam}<span><b>${T('Alleen camera')}</b><small>${T('Dit toestel filmt, je telt op een ander')}</small></span></button>
     </div>
     <p class="lead end">${T('Gratis, zonder account.')}</p></div>`);
   $('#name').addEventListener('input', e => { prefs.name = e.target.value.trim(); save(); });
   on('#lang', () => { prefs.lang = lang === 'nl' ? 'en' : 'nl'; save(); setLang(prefs.lang); home(); $('#lang').focus(); });
-  on('[data-mode]', e => setup(e.dataset.mode)); on('#resume', () => restore(old));
+  on('[data-mode]', e => setup(e.dataset.mode)); on('#only', () => camJoin(store.get('camto', ''))); on('#resume', () => restore(old));
 }
 const myName = () => prefs.name;
 // Zonder eigen naam: standaardnaam in de taal van dit toestel
@@ -120,11 +131,12 @@ function setup(mode) {
     ${mode === 'local' ? `<label class="field"><span>${T('Speler {0}', 2)}</span><input type="text" id="p2" maxlength="14" placeholder="${T('Naam')}"></label>` : ''}
     ${mode === 'online' ? `<button class="btn" id="join">${T('Ik heb een code')}</button>` : ''}
     </div><div class="opts wide">
-    <div class="opt"><span>${T('Tellen')}</span>${seg('count', [['cam', 'Camera'], ['hand', T('Zelf')]])}</div>
+    <div class="opt"><span>${T('Tellen')}</span>${seg('count', [['cam', 'Camera'], ['phone', T('Telefoon')], ['hand', T('Zelf')]])}</div><p class="note tip" id="tip"></p>
     <div class="opt"><span>${T('Punten')}</span>${seg('start', [[301, 301], [501, 501], [701, 701]], 1)}</div>
     <div class="opt"><span>Legs</span>${seg('legs', [[1, 1], [2, 2], [3, 3], [5, 5]], 1)}</div>
     <div class="opt"><span>${T('Laatste pijl')}</span>${seg('out', [['double', T('Dubbel')], ['straight', T('Alles')]])}</div>
     <div class="opt"><span>${T('Omroeper')}</span>${seg('voice', [[true, T('Aan')], [false, T('Uit')]])}</div>
+    <div class="opt"><span>${T('Winmuziek')}</span>${seg('party', [[true, T('Aan')], [false, T('Uit')]])}</div>
     ${mode === 'online' ? `<div class="opt"><span>${T('Praten')}</span>${seg('talk', [[true, T('Aan')], [false, T('Uit')]])}</div>` : ''}
     </div><div class="end"><button class="btn go" id="go">${mode === 'online' ? T('Maak potje') : 'Start'}</button></div></div>`);
   wireSeg(); on('#back', home); on('#join', () => join(''));
@@ -189,7 +201,7 @@ function join(code) {
   leave(); show('join', `<form class="page" id="f">${head(T('Meedoen'))}
     <label class="field"><span>Code</span><input class="code" type="text" id="code" maxlength="7" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${esc(code)}"></label>
     <label class="field"><span>${T('Jouw naam')}</span><input type="text" id="name" maxlength="14" autocomplete="nickname" placeholder="${T('Naam')}" value="${esc(prefs.name)}"></label>
-    <div class="opt"><span>${T('Tellen')}</span>${seg('count', [['cam', 'Camera'], ['hand', T('Zelf')]])}</div>
+    <div class="opt"><span>${T('Tellen')}</span>${seg('count', [['cam', 'Camera'], ['phone', T('Telefoon')], ['hand', T('Zelf')]])}</div>
     <div class="opt"><span>${T('Praten')}</span>${seg('talk', [[true, T('Aan')], [false, T('Uit')]])}</div>
     <div class="end"><p class="note" id="msg" role="status" hidden></p><button class="btn go">${T('Meedoen')}</button></div></form>`);
   wireSeg(); on('#back', () => { history.replaceState(null, '', location.pathname + location.search); home(); });
@@ -205,7 +217,7 @@ function restore(o) {
   begin();
 }
 async function begin() {
-  if (prefs.count === 'cam') return cameraScreen(play);
+  if (prefs.count !== 'hand') return cameraScreen(play);
   if (S.mode === 'online') { await mic(); sendStream(); } play();
 }
 
@@ -237,6 +249,7 @@ const OK = 1.15; // minimale zekerheid van de bordherkenning
 function cameraScreen(done) {
   const back = () => { stopTimers(); if (S?.g && derive(S.g).winner < 0 && (S.g.rev || S.mode === 'online') && S.met !== false) return play(); home(); };
   if (cam?.stream) return align(done, true);
+  if (prefs.count === 'phone') return phoneScreen(done, back);
   show('camask', `<div class="page">${head(T('Zet je camera klaar'))}
     <p class="lead">${T('Schuin onder of naast het bord, 60 tot 120 cm ver. Zet hem vast, met genoeg licht.')}</p>
     <svg class="scheme wide" viewBox="0 0 320 150" aria-hidden="true"><path d="M20 10v130" stroke="var(--line)" stroke-width="4"/><path d="M26 28v72" stroke="var(--sky)" stroke-width="12"/><path d="M34 32 176 116M34 96 176 116" stroke="var(--ice)" stroke-width="2"/><path d="m172 100 14 28" stroke="var(--bone)" stroke-width="10"/><path d="M180 122v20" stroke="var(--line)" stroke-width="4"/><circle cx="288" cy="46" r="10" fill="var(--bone)"/><path d="M288 60v44l-10 36m10-36 10 36m-10-72-26-4" stroke="var(--bone)" stroke-width="7" fill="none"/></svg>
@@ -244,22 +257,68 @@ function cameraScreen(done) {
   on('#back', back); on('#hand', () => done());
   const open = async d => {
     const b = $('#open'); b.disabled = true; b.textContent = T('Momentje');
-    cam ||= new Camera(onCam);
+    if (cam === phone) cam = null; cam ||= new Camera(onCam);
     try { if (d) demo ||= new Demo(); await cam.open(d ? demo : null); if (S?.mode === 'online') { await mic(); sendStream(); } if (screen === 'camask') align(done, true); }
     catch (e) {
       const m = $('#msg'); if (!m) return; m.hidden = false; b.disabled = false; b.textContent = T('Probeer opnieuw');
-      m.textContent = e.name === 'NotAllowedError' ? T('Camera is geblokkeerd. Sta hem toe in je browser.') : e.name === 'NotFoundError' ? T('Geen camera gevonden.') : e.name === 'NoSupport' ? T('Open de site in Safari of Chrome.') : T('Camera start niet. Sluit andere apps.');
+      m.textContent = camError(e);
     }
   };
   on('#open', () => open(false)); on('#demo', () => open(true)); if (demoMode) open(true);
 }
+
+/* ---------- Telefoon als losse camera ---------- */
+// Dit scherm toont de stand. De code blijft voor dit toestel altijd hetzelfde, zodat de telefoon in de houder zelf terugkomt.
+const camUrl = code => location.origin + location.pathname + (demoMode ? '?demo' : '') + '#cam-' + code;
+function phoneScreen(done, back) {
+  let code = store.get('camcode', ''); if (cleanCode(code).length !== 6) store.set('camcode', code = makeCode());
+  phone ||= new RemoteCam(code, phoneChanged); phone.attach(onCam); cam = phone;
+  const q = qrcode(0, 'M'); q.addData(camUrl(code)); q.make();
+  show('phone', `<div class="page">${head(T('Telefoon als camera'))}
+    <ol class="steps"><li>${T('Open Tops op je telefoon.')}</li><li>${T('Tik op Alleen camera.')}</li><li>${T('Vul deze code in.')}</li></ol>
+    <div class="codebox" aria-label="Code ${code.split('').join(' ')}">${code}</div><div class="qr wide">${q.createSvgTag({ cellSize: 4, margin: 0, scalable: true })}</div>
+    <div class="end"><p class="note" id="msg" role="status"></p><button class="btn" id="hand">${T('Zelf tellen')}</button></div></div>`);
+  phone.go = async () => { if (S?.mode === 'online') { await mic(); sendStream(); } if (screen === 'phone') align(done, true); };
+  on('#back', back); on('#hand', () => { phone.stop(); cam = null; done(); }); phoneChanged();
+}
+const CAMTEXT = { open: 'Wacht op je telefoon', connecting: 'Verbinden', live: 'Beeld komt eraan', missing: 'Geen scherm met deze code. Klopt de code?', offline: 'Geen internet.', busy: 'Tops staat al open in een ander tabblad.', blocked: 'Lukt niet op dit netwerk. Zet beide op dezelfde wifi.', full: 'Er is al een telefoon verbonden.', lost: 'Opnieuw verbinden', unsupported: 'Deze browser kan dit niet.' };
+function phoneChanged() {
+  if (!phone) return; const m = $('#msg');
+  if (screen === 'phone' && m) { m.textContent = T(CAMTEXT[phone.state] || 'Verbinden'); if (phone.there && phone.go) { const g = phone.go; phone.go = null; g(); } }
+  if (screen === 'play' && cam === phone) { if (!phone.there) status = 'phone'; else if (status === 'phone') { status = 'ready'; if (cam.H) stage(true); sendStream(); } fit(); chips(); }
+}
+// Deze telefoon filmt alleen. Code invullen, camera aan, in de houder zetten; de rest gaat op het andere scherm.
+function camJoin(code) {
+  leave(); show('camjoin', `<form class="page" id="f">${head(T('Alleen camera'))}
+    <ol class="steps"><li>${T('Open Tops op je laptop of tablet.')}</li><li>${T('Kies een spel en zet Tellen op Telefoon.')}</li><li>${T('Vul hier de code van dat scherm in.')}</li></ol>
+    <label class="field"><span>Code</span><input class="code" type="text" id="code" maxlength="7" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${esc(code)}"></label>
+    <div class="end"><p class="note bad" id="msg" role="alert" hidden></p><button class="btn go" id="open">${T('Camera aan')}</button></div></form>`);
+  on('#back', () => { history.replaceState(null, '', location.pathname + location.search); home(); });
+  $('#f').addEventListener('submit', async e => {
+    e.preventDefault(); const c = cleanCode($('#code').value), m = $('#msg'), b = $('#open'); if (c.length !== 6) { m.hidden = false; m.textContent = T('De code is 6 tekens.'); return; }
+    b.disabled = true; m.hidden = true; const own = new Camera(ev => { if (ev.type === 'lost') return camJoin(c); sender?.event(ev); }); if (demoMode) demo ||= new Demo();
+    try { await own.open(demoMode ? demo : null); } catch (x) { b.disabled = false; m.hidden = false; m.textContent = camError(x); return; }
+    if (screen !== 'camjoin') return own.stop(); store.set('camto', c); cam = own; sender = new CamSender(c, own, camState); filming();
+  });
+}
+function filming() {
+  show('filming', `<div class="setup"><div class="stage" id="st"><div class="bar">${BACK()}</div></div><div class="tray"><h2 id="t" role="status"></h2><p class="lead" id="p"></p></div></div>`);
+  $('#st').prepend(cam.video); cam.video.play().catch(() => {}); const lay = () => { if (screen === 'filming' && cam) place(cam.video, $('#st'), [.5, .5, 1, 1], 0, 44); }; cam.video.onresize = lay; window.addEventListener('resize', lay); lay();
+  on('#back', () => { history.replaceState(null, '', location.pathname + location.search); home(); }); camState(sender.state); keepAwake();
+}
+function camState(st) {
+  if (screen !== 'filming') return; const ok = st === 'live';
+  $('#t').textContent = ok ? T('Verbonden') : T(CAMTEXT[st === 'open' ? 'connecting' : st] || 'Verbinden');
+  $('#p').textContent = ok ? T('Zet je telefoon in de houder, hele bord in beeld. De rest doe je op je andere scherm.') : T('Laat Tops open. Hij blijft het proberen.');
+}
+const camError = e => e.name === 'NotAllowedError' ? T('Camera is geblokkeerd. Sta hem toe in je browser.') : e.name === 'NotFoundError' ? T('Geen camera gevonden.') : e.name === 'NoSupport' ? T('Open de site in Safari of Chrome.') : T('Camera start niet. Sluit andere apps.');
 
 // auto: zodra het bord twee keer op dezelfde plek is gevonden, begint het spel vanzelf
 function align(done, auto = false, again = false) { // again: vanuit het spel, terug houdt de oude stand
   stopTimers(); cam.paused = true; let H = auto ? null : cam.H, manual = false, tap = false, tries = 0, drag = -1, P, last = null;
   const mm = [[0, 170], [170, 0], [0, -170], [-170, 0]], names = [20, 6, 3, 11];
   show('camset', `<div class="setup"><div class="stage" id="st"><svg class="over"></svg><div class="bar">${BACK()}</div></div><div class="tray"><h2 id="t" role="status"></h2><p class="lead" id="p"></p><div class="pair" id="yes" hidden><button class="btn go" id="ok">${T('Ja')}</button><button class="btn" id="no">${T('Nee')}</button></div><div class="pair" id="more"><button class="btn" id="hand">${T('Zelf richten')}</button><button class="btn" id="skip">${T('Zelf tellen')}</button></div></div></div>`);
-  const st = $('#st'), svg = $('.over'); st.prepend(cam.video);
+  const st = $('#st'), svg = $('.over'); st.prepend(cam.video); cam.video.play().catch(() => {});
   // Stappen: bord zoeken, dan "Klopt de 20?". Kon de app de cijfers niet lezen of zeg je nee, dan tik je zelf op de 20.
   const text = () => {
     $('#yes').hidden = !H || tap; $('#more').hidden = !!H && !tap && !manual; $('#hand').hidden = manual;
@@ -376,7 +435,7 @@ function chips() {
   if (S.mode === 'online' && linkState !== 'live') { t = linkState === 'gone' ? T('Vriend is weg') : linkState === 'lost' ? T('Opnieuw verbinden') : T('Wacht op je vriend'); k = 'wait'; }
   else if (!me) { t = T('{0} gooit', who(s.turn)); k = remote ? 'wait' : 'dup'; }
   else if (S.hand) t = S.mode === 'local' ? T('{0} gooit', who(s.turn)) : T('Jij gooit');
-  else if (status === 'lost') { t = T('Bord zoeken'); k = 'wait'; } else if (status === 'gone') { t = T('Bord kwijt'); k = 'wait'; }
+  else if (status === 'phone') { t = T('Telefoon kwijt'); k = 'wait'; } else if (status === 'lost') { t = T('Bord zoeken'); k = 'wait'; } else if (status === 'gone') { t = T('Bord kwijt'); k = 'wait'; }
   else if (unsure() >= 0) { t = T('Wat was pijl {0}?', unsure() + 1); k = 'ask'; } else if (s.cur.full) t = T('Pak je pijlen'); else if (status === 'moving') { t = T('Even stil'); k = 'wait'; } else if (status === 'ready') { t = demo && cam.demo ? T('Tik om te gooien') : S.mode === 'local' ? T('{0} gooit', who(s.turn)) : T('Jij gooit'); k = 'set'; } else { t = T('Momentje'); k = 'wait'; }
   c.textContent = t; c.className = 'chip ' + k; marks(); photo();
 }
@@ -496,6 +555,7 @@ function menu() {
     add(prefs.voice ? T('Omroeper uit') : T('Omroeper aan'), () => { prefs.voice = !prefs.voice; save(); if (prefs.voice) say('Game on!'); else hush(); });
     if (!S.hand) add(T('Zelf tellen'), () => { cam.stop(); sendStream(); sendView(); play(); });
     if (micTrack) add(micTrack.enabled ? T('Microfoon uit') : T('Microfoon aan'), () => { micTrack.enabled = !micTrack.enabled; });
+    add(prefs.party ? T('Winmuziek uit') : T('Winmuziek aan'), () => { prefs.party = !prefs.party; save(); });
     if (cam?.stream && !cam.demo) add(T('Andere camera'), async () => { await cam.other(); try { await cam.open(); sendStream(); align(play, true); } catch { cameraScreen(play); } });
     if (S.mode === 'online') add(T('Deel link'), async () => { const url = inviteUrl(S.code); try { await (navigator.share ? navigator.share({ title: 'Tops darts', url }) : navigator.clipboard.writeText(url)); } catch { /* geannuleerd */ } });
     add(T('Stop potje'), () => { store.del('match'); home(); });
@@ -508,16 +568,19 @@ function ended() {
   const row = (t, f) => `<tr><td>${t}</td>${s.pl.map(p => `<td>${f(p)}</td>`).join('')}</tr>`;
   show('end', `<div class="page"><div class="brand">${mark()}<span>Tops</span></div><div class="result">${s.pl[0].legs}-${s.pl[1].legs}</div><h1>${esc(w === S.me && S.mode !== 'local' ? T('Jij wint') : T('{0} wint', who(w)))}</h1>
     <table class="stats wide"><thead><tr><th><span class="sr">${T('Onderdeel')}</span></th>${g.players.map((p, i) => `<th>${esc(who(i))}</th>`).join('')}</tr></thead><tbody>${row(T('Gemiddelde'), p => p.avg.toFixed(1))}${row(T('Beste beurt'), p => p.best)}${row(T('Beste uitgooi'), p => p.finish || '0')}${row('180', p => p.max)}${row(T('Pijlen'), p => p.darts)}</tbody></table>
-    <div class="end">${S.mode === 'online' && S.me === 1 ? `<p class="note">${T('Wacht op je vriend')}</p>` : `<button class="btn go" id="again">${T('Nog een keer')}</button>`}<button class="btn" id="home">${T('Stoppen')}</button></div></div>`);
+    <div class="end">${S.mode === 'online' && S.me === 1 ? `<p class="note">${T('Wacht op je vriend')}</p>` : `<button class="btn go" id="again">${T('Nog een keer')}</button>`}<button class="btn" id="home">${T('Stoppen')}</button></div></div>${prefs.party ? `<div class="party" role="group" aria-label="${T('Winmuziek')}"><div class="tube"><div></div></div><div class="song"><p><b>Chase the Sun</b><small>Planet Funk</small></p><button class="icon go" id="tune"></button><button class="icon" id="fold" aria-expanded="false" aria-label="${T('Video groter')}">${ICON.up}</button><button class="icon" id="hush" aria-label="${T('Muziek stoppen')}">${ICON.shut}</button></div></div>` : ''}`);
+  if (prefs.party) later(function wait(n = 0) { if (screen !== 'end') return; if (talkingNow() && !(n > 40)) return void later(() => wait((n || 0) + 1), 200); stopParty = party($('.tube'), $('#tune'), { play: [ICON.play, T('Speel Chase the Sun')], pause: [ICON.pause, T('Pauze')] }); }, 300);
+  on('#fold', e => { const big = $('.party').classList.toggle('big'); e.setAttribute('aria-expanded', big); e.setAttribute('aria-label', big ? T('Video kleiner') : T('Video groter')); });
+  on('#hush', () => { stopTimers(); stopParty?.(); stopParty = null; $('.party').remove(); });
   on('#home', home); on('#again', () => { S.g = { ...newGame({ ...g }), first: g.first ? 0 : 1, rev: g.rev + 1 }; push(); play(); });
 }
 function leave() {
-  stopTimers(); if (link) { link.send({ t: 'bye' }); link.close(true); link = null; } linkState = ''; remote = remoteView = null; if (rvEl) rvEl.srcObject = null;
+  stopTimers(); sender?.close(); sender = null; if (link) { link.send({ t: 'bye' }); link.close(true); link = null; } linkState = ''; remote = remoteView = null; if (rvEl) rvEl.srcObject = null;
   cam?.stop(); cam = null; micTrack?.stop(); micTrack = null; if (demo) { clearInterval(demo.timer); demo = null; }
   S = null; queue = []; wipe(); closing = false; botBusy = false; stageKind = ''; wake?.release?.(); wake = null; hush();
 }
-function boot() { const c = cleanCode(location.hash.slice(1)); if (c.length === 6) join(c); else home(); }
+function boot() { const f = location.hash.match(/^#cam-(.+)$/i); if (f) return camJoin(cleanCode(f[1])); const c = cleanCode(location.hash.slice(1)); if (c.length === 6) join(c); else home(); }
 window.addEventListener('hashchange', () => { if (!S) boot(); });
 window.addEventListener('DOMContentLoaded', boot); if (document.readyState !== 'loading') boot();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-if (demoMode) window.tops = { get S() { return S; }, get cam() { return cam; }, get demo() { return demo; }, get link() { return link; }, derive };
+if (demoMode) window.tops = { get S() { return S; }, get cam() { return cam; }, get demo() { return demo; }, get link() { return link; }, get phone() { return phone; }, get sender() { return sender; }, derive };

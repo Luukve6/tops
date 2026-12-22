@@ -14,6 +14,7 @@ const DOT = (x, y, r = 2.75) => `<circle cx="${x}" cy="${y}" r="${r}" fill="curr
 export const PIC = {
   online: pic('<circle cx="16" cy="16" r="12"/><ellipse cx="16" cy="16" rx="5" ry="12"/><path d="M4 16H28"/>'), // wereldbol
   bot: pic(`<path d="M4.250 5.750H27.750V22.250H4.250ZM10 27.500H22"/>${DOT(16, 14)}`), // scherm met bull
+  cam: pic(`<path d="M9.250 3.750H22.750V28.250H9.250ZM14 25H18"/>${DOT(16, 13, 4)}`), // telefoon met lens
   local: pic(`${DOT(10, 10, 4)}${DOT(22, 10, 4)}<path d="M3.750 26V24A6.250 6.250 0 0 1 16 24V26M16 24A6.250 6.250 0 0 1 28.250 24V26"/>`), // twee spelers
 };
 // Groot bord achter het startscherm, in de kleuren van de muur

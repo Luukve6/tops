@@ -16,7 +16,7 @@ export const calledName = (g, i, bot) => g.players[i].name || (bot && i === 1 ? 
 // g.cur is een volle beurt
 export function visitCall(g, bot) {
   const s = derive(g), me = calledName(g, s.turn, bot);
-  if (s.cur.won) return s.pl[s.turn].legs + 1 >= g.legs ? `Game shot, and the match, ${me}!` : `Game shot, and the ${ORD[s.leg]} leg, ${me}!`;
+  if (s.cur.won) return s.pl[s.turn].legs + 1 >= g.legs ? `Game shot, and the match, ${me}! ${me} wins!` : `Game shot, and the ${ORD[s.leg]} leg, ${me}!`;
   const next = (s.turn + 1) % g.players.length, rem = s.pl[next].rem, score = s.cur.sum ? `${cap(words(s.cur.sum))}${s.cur.sum === 180 ? '!' : '.'}` : 'No score.';
   return route(rem, 3, g.out) ? `${score} ${calledName(g, next, bot)}, you require ${words(rem)}.` : score;
 }
